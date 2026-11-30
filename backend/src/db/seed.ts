@@ -14,19 +14,9 @@ export async function seed() {
     campaigns, funding_requests, kit_customisations, learning_progress, learning_modules, campaign_kits, users, partners RESTART IDENTITY CASCADE`);
 
   await db.tx(async (tx) => {
-    // ---- Partners (fictional) ----
-    const names = [
-      'Northstar Technology',
-      'Atlas Digital',
-      'Bridgeway Systems',
-      'Cedar IT Solutions',
-      'Evergreen Computing',
-      'Horizon Workplace',
-      'Meridian Infrastructure',
-      'Oakfield Technology',
-      'Summit Business IT',
-    ];
-    const focuses = ['ThinkPad workplace', 'ThinkSystem infrastructure', 'ThinkStation creators'];
+    // ---- Partners ----
+    const names = ['Northstar Technology'];
+    const focuses = ['ThinkPad workplace'];
     const partnerIds: number[] = [];
     for (const [i, name] of names.entries()) {
       const p = await tx.one(
@@ -35,13 +25,13 @@ export async function seed() {
         [
           `BP-${String(i + 1).padStart(3, '0')}`,
           name,
-          ['Alex Morgan', 'Jamie Taylor', 'Sam Patel'][i % 3],
-          `partner${i + 1}@example.com`,
-          focuses[i % 3],
-          i < 3 ? 'Strategic' : 'Growth',
-          ['Jordan Lee', 'Casey Brooks', 'Robin Ellis'][i % 3],
+          'Alex Morgan',
+          'alex.morgan@northstar-tech.co.uk',
+          focuses[i % focuses.length],
+          'Strategic',
+          'Jordan Lee',
           'Run one joint campaign and complete team enablement this quarter.',
-          i === 8 ? 'Invited' : 'Active',
+          'Active',
         ],
       );
       partnerIds.push(p.id);
@@ -61,7 +51,7 @@ export async function seed() {
       ).id as number;
     const partnerUser = await user('partner@demo.example', 'PartnerDemo26!', 'Partner marketer', 'PARTNER', northstar);
     await user('reviewer@demo.example', 'ReviewerDemo26!', 'Programme reviewer', 'REVIEWER', null);
-    await user('admin@lenovo.com', 'lenovo@2026', 'Platform admin', 'ADMIN', null);
+    await user('admin@lenovo.com', 'lenovo@2026', 'Tenant admin', 'ADMIN', null);
 
     // ---- Campaign kits ----
     const kitAssets = (n: number) =>
@@ -210,10 +200,10 @@ export async function seed() {
       ]);
   });
 
-  console.log(`Seeded: 9 partners, 3 users, 3 kits, 3 modules, 3 funding requests, benefits and rewards.`);
+  console.log(`Seeded: 1 partner, 3 users, 3 kits, 3 modules, funding requests, benefits and rewards.`);
   console.log('  partner@demo.example / PartnerDemo26!');
   console.log('  reviewer@demo.example / ReviewerDemo26!');
-  console.log('  admin@lenovo.com / lenovo@2026 (platform admin)');
+  console.log('  admin@lenovo.com / lenovo@2026 (tenant admin)');
 }
 
 if (require.main === module) {

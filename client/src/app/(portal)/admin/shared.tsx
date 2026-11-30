@@ -25,17 +25,26 @@ export interface AdminPartner {
   focus: string;
   segment: 'Strategic' | 'Growth';
   owner: string;
-  status: 'Active' | 'Invited' | 'Suspended';
+  status: 'Active' | 'Invited' | 'Suspended' | 'Archived';
   annualBudget: number;
   goal: string;
   userCount?: number;
   fundingCount?: number;
+  users?: {
+    id: number;
+    name: string;
+    email: string;
+    role: Role;
+    active: boolean;
+    lastLoginAt: string | null;
+    createdAt: string;
+  }[];
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Platform admin',
+  ADMIN: 'Tenant admin',
 };
 
 type Action = (prev: FormState, fd: FormData) => Promise<FormState>;
@@ -86,8 +95,7 @@ export function UserForm({
         </label>
       )}
       <p className="muted small">
-        Partner marketers see only their own organisation’s data. Reviewers approve funding, assets, claims and partner requests. Platform admins manage users,
-        organisations and settings.
+        Partner marketers see only their own organisation’s data. Reviewers audit and approve funding, assets, claims and partner requests.
       </p>
       <div className="actions">
         <Submit>{user ? 'Save changes' : 'Create user'} →</Submit>
@@ -147,6 +155,7 @@ export function PartnerForm({ action, partner, inModal }: { action: Action; part
             <option>Active</option>
             <option>Invited</option>
             <option>Suspended</option>
+            <option>Archived</option>
           </select>
         </div>
         <div className="field">
@@ -167,10 +176,67 @@ export function PartnerForm({ action, partner, inModal }: { action: Action; part
         {inModal ? (
           <DialogCancel />
         ) : (
-          <Link className="btn secondary" href="/admin/users?tab=partners">
+          <Link className="btn secondary" href="/admin/partners">
             Cancel
           </Link>
         )}
+      </div>
+    </ActionForm>
+  );
+}
+
+/** Quick form to add a marketer directly to a specific partner organisation. */
+export function QuickAddPartnerUserForm({ partnerId, action }: { partnerId: number; action: Action }) {
+  return (
+    <ActionForm action={action}>
+      <input type="hidden" name="role" value="PARTNER" />
+      <input type="hidden" name="partnerId" value={partnerId} />
+      <div className="fields">
+        <div className="field">
+          <label htmlFor="pu-name">Full name</label>
+          <input id="pu-name" name="name" required maxLength={80} placeholder="e.g. Alex Morgan" />
+        </div>
+        <div className="field">
+          <label htmlFor="pu-email">Email (sign-in username)</label>
+          <input id="pu-email" name="email" type="email" required placeholder="marketer@partner.com" />
+        </div>
+        <div className="field">
+          <label htmlFor="pu-password">Temporary password</label>
+          <input id="pu-password" name="password" type="text" required minLength={8} defaultValue="Partner2026!" />
+        </div>
+      </div>
+      <p className="muted small">This user will be granted access immediately with the Partner marketer role.</p>
+      <div className="actions">
+        <Submit>Create partner user →</Submit>
+        <DialogCancel />
+      </div>
+    </ActionForm>
+  );
+}
+
+/** Quick form to add an internal programme reviewer. */
+export function QuickAddReviewerForm({ action }: { action: Action }) {
+  return (
+    <ActionForm action={action}>
+      <input type="hidden" name="role" value="REVIEWER" />
+      <div className="fields">
+        <div className="field">
+          <label htmlFor="rv-name">Full name</label>
+          <input id="rv-name" name="name" required maxLength={80} placeholder="e.g. Sarah Jenkins" />
+        </div>
+        <div className="field">
+          <label htmlFor="rv-email">Reviewer email address</label>
+          <input id="rv-email" name="email" type="email" required placeholder="reviewer@lenovo.com" />
+        </div>
+        <div className="field">
+          <label htmlFor="rv-password">Temporary password</label>
+          <input id="rv-password" name="password" type="text" required minLength={8} defaultValue="Reviewer2026!" />
+        </div>
+      </div>
+      <p className="muted small">Reviewers audit and approve MDF funding requests, creative assets, and reimbursement claims.</p>
+      <div className="actions">
+        <Submit>Create reviewer →</Submit>
+        <DialogCancel />
       </div>
     </ActionForm>
   );

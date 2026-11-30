@@ -56,7 +56,9 @@ const NAV: Record<Role, { main: Item[]; programme?: Item[] }> = {
   ADMIN: {
     main: [
       ['/admin', LuLayoutDashboard, 'Overview'],
-      ['/admin/users', LuUsers, 'Users'],
+      ['/admin/partners', LuBuilding2, 'Partners'],
+      ['/admin/reviewers', LuClipboardCheck, 'Reviewers'],
+      ['/admin/users', LuUsers, 'All users'],
       ['/admin/settings', LuSettings, 'Settings'],
       ['/admin/profile', LuUserRound, 'Profile'],
     ],

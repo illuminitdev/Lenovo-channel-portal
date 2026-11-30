@@ -19,7 +19,7 @@ async function main() {
   await migrate(false);
   await db.script(`TRUNCATE audit_log, settings, points_entries, reward_items, benefit_requests, benefit_items, claims, campaign_files,
     campaigns, funding_requests, kit_customisations, learning_progress, learning_modules, campaign_kits, users, partners RESTART IDENTITY CASCADE`);
-  await db.run(`INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, 'Platform admin', 'ADMIN')`, [email, await bcrypt.hash(password, 10)]);
+  await db.run(`INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, 'Tenant admin', 'ADMIN')`, [email, await bcrypt.hash(password, 10)]);
 
   // Remove uploaded campaign files too (keep the folder's .gitkeep).
   for (const f of fs.readdirSync(env.uploadDir)) {
