@@ -10,12 +10,17 @@ const brandName = brand.name;
 const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Platform admin',
+  ADMIN: 'Tenant admin',
 };
 
+const MANAGEABLE_ROLES: [Role, string][] = [
+  ['PARTNER', 'Partner marketer'],
+  ['REVIEWER', 'Programme reviewer'],
+];
+
 /**
- * Role select plus partner organisation select. The organisation field only appears for
- * partner marketers; when no organisations exist yet it links to "Add organisation".
+ * Role select plus partner organisation select. Tenant admins can only provision
+ * partner marketers and programme reviewers (admins cannot be created from the UI).
  */
 export function RoleFields({
   defaultRole,
@@ -28,20 +33,21 @@ export function RoleFields({
   partners: { id: number; name: string; code: string }[];
   lockedAdmin?: boolean;
 }) {
-  const [role, setRole] = useState<Role>(defaultRole);
+  const isAdmin = lockedAdmin || defaultRole === 'ADMIN';
+  const [role, setRole] = useState<Role>(isAdmin ? 'ADMIN' : defaultRole);
 
   return (
     <>
       <div className="field">
         <label htmlFor="u-role">Role</label>
-        {lockedAdmin ? (
+        {isAdmin ? (
           <>
             <input type="hidden" name="role" value="ADMIN" />
-            <input id="u-role" value={ROLE_LABELS.ADMIN} readOnly />
+            <input id="u-role" value={ROLE_LABELS.ADMIN} readOnly disabled style={{ opacity: 0.8 }} />
           </>
         ) : (
           <select id="u-role" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {Object.entries(ROLE_LABELS).map(([v, l]) => (
+            {MANAGEABLE_ROLES.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>

@@ -16,7 +16,7 @@ export default async function AdminProfilePage() {
 
   return (
     <>
-      <PageHead role={me.role} title="Profile" sub="Your platform admin account and sign-in password." />
+      <PageHead role={me.role} title="Profile" sub="Your tenant admin account and sign-in password." />
       <div className="grid">
         <section className="panel">
           <div className="panelhead plain">

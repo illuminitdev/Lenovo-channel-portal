@@ -6,7 +6,7 @@ import { brand } from '@/lib/brand';
 import { homeFor, requireUser } from '@/lib/session';
 import { SideNav } from '@/components/SideNav';
 
-const ROLE_LABEL = { PARTNER: 'Partner marketer', REVIEWER: 'Programme reviewer', ADMIN: 'Platform admin' } as const;
+const ROLE_LABEL = { PARTNER: 'Partner marketer', REVIEWER: 'Programme reviewer', ADMIN: 'Tenant admin' } as const;
 
 /** Shell for every signed-in page: top bar with logo and bell, sidebar with navigation and sign-out. */
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
@@ -40,7 +40,7 @@ export default async function PortalLayout({ children }: { children: React.React
         <div className="org">
           <span className="avatar">{(user.partner?.name ?? brand.name).charAt(0)}</span>
           <div>
-            <strong>{user.partner?.name ?? (isAdmin ? 'Platform administration' : `${brand.name} programme team`)}</strong>
+            <strong>{user.partner?.name ?? (isAdmin ? 'Tenant administration' : `${brand.name} programme team`)}</strong>
             <small>{brand.market}</small>
           </div>
         </div>

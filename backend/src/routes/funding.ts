@@ -111,6 +111,10 @@ async function saveFunding(body: z.infer<typeof FundingBody>, partnerId: number,
 
 fundingRoutes.post('/', auth, role('PARTNER'), async (ctx) => {
   const user = ctx.me;
+  const partner = await db.maybe('SELECT status FROM partners WHERE id = $1', [ownPartnerId(user)]);
+  if (partner && partner.status !== 'Active') {
+    throw forbidden(`This organisation is ${partner.status.toLowerCase()} and cannot submit funding requests.`);
+  }
   const body = FundingBody.parse(await ctx.json());
   const id = await saveFunding(body, ownPartnerId(user), user.id);
   await audit({ userId: user.id, entity: 'funding', entityId: id, action: 'Created', toStatus: 'Draft' });

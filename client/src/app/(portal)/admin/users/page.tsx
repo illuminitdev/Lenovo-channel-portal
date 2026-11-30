@@ -24,9 +24,12 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
       <PageHead role={me.role} title="Users" sub="Create and manage partner, reviewer and admin accounts, and the partner organisations they belong to." />
       <div className="tabs">
         <Link href="/admin/users" className={tab === 'users' ? 'on' : ''}>
-          User accounts
+          All user accounts
         </Link>
-        <Link href="/admin/users?tab=partners" className={tab === 'partners' ? 'on' : ''}>
+        <Link href="/admin/reviewers">
+          Programme reviewers
+        </Link>
+        <Link href="/admin/partners" className={tab === 'partners' ? 'on' : ''}>
           Partner organisations
         </Link>
       </div>
@@ -63,7 +66,7 @@ async function UsersTab({ meId, q, params }: { meId: number; q: string; params: 
             ['inactive', 'Deactivated'],
           ]}
         />
-        <ModalTrigger label="＋ Add user" title="Add a user" sub="Create a partner, reviewer or admin account with a temporary password.">
+        <ModalTrigger label="＋ Add user" title="Add a user" sub="Create a partner marketer or programme reviewer account with a temporary password.">
           <UserForm action={createUser} partners={partners} inModal />
         </ModalTrigger>
       </FilterBar>

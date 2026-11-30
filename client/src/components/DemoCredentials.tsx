@@ -56,7 +56,7 @@ export function DemoCredentials() {
 
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Platform admin</strong>
+            <strong>Tenant admin</strong>
             <button
               type="button"
               className="textbutton"

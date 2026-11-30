@@ -15,7 +15,7 @@ export default async function NewUserPage() {
       <div className="breadcrumb">
         <Link href="/admin/users">Users</Link> / Add user
       </div>
-      <PageHead role={me.role} title="Add a user" sub="Create a partner, reviewer or admin account with a temporary password." />
+      <PageHead role={me.role} title="Add a user" sub="Create a partner marketer or programme reviewer account with a temporary password." />
       <section className="panel narrow">
         <UserForm action={createUser} partners={partners} />
       </section>

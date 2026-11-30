@@ -12,7 +12,7 @@ const password = process.env.ADMIN_PASSWORD || 'lenovo@2026';
 async function main() {
   await migrate(false);
   await db.run(
-    `INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, 'Platform admin', 'ADMIN')
+    `INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, 'Tenant admin', 'ADMIN')
      ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'ADMIN', active = true, partner_id = NULL`,
     [email, await bcrypt.hash(password, 10)],
   );

@@ -28,8 +28,12 @@ async function partnerLink(roleName: string, partnerId: number | null | undefine
 
 // ---------- Overview ----------
 
-adminRoutes.get('/overview', ...admin, async () => {
-  const [users, partners, funding, claims, recent] = await Promise.all([
+adminRoutes.get('/overview', ...admin, async (ctx) => {
+  const page = Math.max(1, Number(ctx.query.get('page')) || 1);
+  const limit = 10;
+  const offset = (page - 1) * limit;
+
+  const [users, partners, funding, claims, recent, totalRecent] = await Promise.all([
     db.one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE active)::int AS active, COUNT(*) FILTER (WHERE NOT active)::int AS inactive,
                    COUNT(*) FILTER (WHERE role = 'PARTNER')::int AS partner, COUNT(*) FILTER (WHERE role = 'REVIEWER')::int AS reviewer,
                    COUNT(*) FILTER (WHERE role = 'ADMIN')::int AS admin,
@@ -41,10 +45,16 @@ adminRoutes.get('/overview', ...admin, async () => {
     db.one(`SELECT COUNT(*) FILTER (WHERE status = 'Submitted')::int AS submitted,
                    COALESCE(SUM(amount) FILTER (WHERE status = 'Approved'), 0) AS approved_amount,
                    COALESCE(SUM(amount) FILTER (WHERE paid_at IS NOT NULL), 0) AS paid_amount FROM claims`),
-    db.many(`SELECT a.id, a.entity, a.action, a.note, a.created_at,
-                    COALESCE(u.name, CASE WHEN a.user_id IS NULL THEN 'System' ELSE 'Deleted user' END) AS by
-               FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.created_at DESC, a.id DESC LIMIT 12`),
+    db.many(
+      `SELECT a.id, a.entity, a.action, a.note, a.created_at,
+              COALESCE(u.name, CASE WHEN a.user_id IS NULL THEN 'System' ELSE 'Deleted user' END) AS by
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+        ORDER BY a.created_at DESC, a.id DESC LIMIT $1 OFFSET $2`,
+      [limit, offset],
+    ),
+    db.one(`SELECT COUNT(*)::int AS n FROM audit_log`),
   ]);
+  const total = totalRecent.n as number;
   return {
     users: {
       total: users.total,
@@ -57,6 +67,12 @@ adminRoutes.get('/overview', ...admin, async () => {
     funding: { total: funding.total, submitted: funding.submitted, approvedAmount: round2(Number(funding.approvedAmount)) },
     claims: { submitted: claims.submitted, approvedAmount: round2(Number(claims.approvedAmount)), paidAmount: round2(Number(claims.paidAmount)) },
     recent,
+    pagination: {
+      page,
+      pageSize: limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    },
   };
 });
 
@@ -94,6 +110,7 @@ const NewUser = z.object({
 
 adminRoutes.post('/users', ...admin, async (ctx) => {
   const b = NewUser.parse(await ctx.json());
+  if (b.role === 'ADMIN') throw badRequest('Tenant admins cannot create other admin accounts.');
   if (await db.maybe('SELECT id FROM users WHERE email = $1', [b.email])) throw conflict('A user with this email already exists.');
   const partnerId = await partnerLink(b.role, b.partnerId);
   const user = await db.one('INSERT INTO users (name, email, role, partner_id, password_hash) VALUES ($1,$2,$3,$4,$5) RETURNING id', [
@@ -121,6 +138,7 @@ adminRoutes.put('/users/:id', ...admin, async (ctx) => {
   const existing = await db.maybe('SELECT id, role, active FROM users WHERE id = $1', [id]);
   if (!existing) throw notFound('User not found.');
   const b = EditUser.parse(await ctx.json());
+  if (existing.role !== 'ADMIN' && b.role === 'ADMIN') throw badRequest('Tenant admins cannot promote users to admin.');
   const clash = await db.maybe('SELECT id FROM users WHERE email = $1', [b.email]);
   if (clash && clash.id !== id) throw conflict('A user with this email already exists.');
   if (id === ctx.me.id && (!b.active || b.role !== 'ADMIN')) throw badRequest('You cannot deactivate or demote your own account.');
@@ -171,9 +189,20 @@ adminRoutes.get('/partners', ...admin, () =>
 );
 
 adminRoutes.get('/partners/:id', ...admin, async (ctx) => {
-  const p = await db.maybe('SELECT * FROM partners WHERE id = $1', [ctx.param('id')]);
+  const p = await db.maybe(
+    `SELECT p.*, COUNT(DISTINCT f.id)::int AS funding_count
+       FROM partners p
+       LEFT JOIN funding_requests f ON f.partner_id = p.id
+      WHERE p.id = $1
+      GROUP BY p.id`,
+    [ctx.param('id')],
+  );
   if (!p) throw notFound('Partner not found.');
-  return p;
+  const users = await db.many(
+    'SELECT id, name, email, role, active, last_login_at, created_at FROM users WHERE partner_id = $1 ORDER BY name',
+    [ctx.param('id')],
+  );
+  return { ...p, users };
 });
 
 const PartnerBody = z.object({
@@ -183,7 +212,7 @@ const PartnerBody = z.object({
   focus: z.string().trim().min(1).max(80),
   segment: z.enum(['Strategic', 'Growth']),
   owner: z.string().trim().min(1, 'Programme owner is required.').max(80),
-  status: z.enum(['Active', 'Invited', 'Suspended']),
+  status: z.enum(['Active', 'Invited', 'Suspended', 'Archived']),
   annualBudget: z.number().min(0).max(10_000_000).nullable().optional(),
 });
 
@@ -220,6 +249,28 @@ adminRoutes.put('/partners/:id', ...admin, async (ctx) => {
   );
   if (!n) throw notFound('Partner not found.');
   await audit({ userId: ctx.me.id, entity: 'partner', entityId: id, action: 'Partner updated', note: b.name });
+  return { ok: true };
+});
+
+adminRoutes.delete('/partners/:id', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const partner = await db.maybe('SELECT name FROM partners WHERE id = $1', [id]);
+  if (!partner) throw notFound('Partner not found.');
+
+  const fundingCount = (await db.one('SELECT COUNT(*)::int AS n FROM funding_requests WHERE partner_id = $1', [id])).n as number;
+  if (fundingCount > 0) {
+    throw badRequest(`Cannot delete organisation with ${fundingCount} historical funding request(s). Set status to Archived instead to preserve audit records.`);
+  }
+
+  await db.tx(async (tx) => {
+    await tx.run('DELETE FROM points_entries WHERE partner_id = $1', [id]);
+    await tx.run('DELETE FROM benefit_requests WHERE partner_id = $1', [id]);
+    await tx.run('DELETE FROM kit_customisations WHERE partner_id = $1', [id]);
+    await tx.run('DELETE FROM users WHERE partner_id = $1', [id]);
+    await tx.run('DELETE FROM partners WHERE id = $1', [id]);
+  });
+
+  await audit({ userId: ctx.me.id, entity: 'partner', entityId: id, action: 'Partner deleted', note: partner.name });
   return { ok: true };
 });
 
