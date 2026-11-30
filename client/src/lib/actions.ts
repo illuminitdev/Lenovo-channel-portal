@@ -254,11 +254,15 @@ const partnerBody = (fd: FormData) => ({
 });
 
 export async function createPartner(_prev: FormState, fd: FormData) {
-  return run(() => apiSend('POST', '/admin/partners', partnerBody(fd)), undefined, '/admin/users?tab=partners&saved=created');
+  return run(() => apiSend('POST', '/admin/partners', partnerBody(fd)), undefined, '/admin/partners?saved=created');
 }
 
 export async function updatePartner(id: number, _prev: FormState, fd: FormData) {
-  return run(() => apiSend('PUT', `/admin/partners/${id}`, partnerBody(fd)), undefined, '/admin/users?tab=partners&saved=updated');
+  return run(() => apiSend('PUT', `/admin/partners/${id}`, partnerBody(fd)), undefined, `/admin/partners/${id}?saved=updated`);
+}
+
+export async function deletePartner(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/admin/partners/${id}`), undefined, '/admin/partners?saved=deleted');
 }
 
 export async function saveSettings(_prev: FormState, fd: FormData) {

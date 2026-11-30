@@ -43,7 +43,7 @@ export function PageHead({
     (role === 'REVIEWER'
       ? 'Programme review'
       : role === 'ADMIN'
-        ? 'Platform administration'
+        ? 'Tenant administration'
         : 'Partner workspace');
 
   return (

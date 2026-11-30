@@ -11,7 +11,7 @@ export default async function NewPartnerPage() {
   return (
     <>
       <div className="breadcrumb">
-        <Link href="/admin/users?tab=partners">Partner organisations</Link> / Add organisation
+        <Link href="/admin/partners">Partner organisations</Link> / Add organisation
       </div>
       <PageHead role={me.role} title="Add a partner organisation" sub="New organisations get the default annual budget from Settings unless you set one." />
       <section className="panel narrow">

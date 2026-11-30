@@ -12,11 +12,13 @@ interface AdminOverviewData {
   funding: { total: number; submitted: number; approvedAmount: number };
   claims: { submitted: number; approvedAmount: number; paidAmount: number };
   recent: { id: number; by: string; entity: string; action: string; note: string | null; createdAt: string }[];
+  pagination?: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
-export default async function AdminOverviewPage() {
+export default async function AdminOverviewPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const user = await requireUser('ADMIN');
-  const d = await apiGet<AdminOverviewData>('/admin/overview');
+  const page = Math.max(1, Number((await searchParams).page) || 1);
+  const d = await apiGet<AdminOverviewData>(`/admin/overview?page=${page}`);
 
   return (
     <>
@@ -25,22 +27,29 @@ export default async function AdminOverviewPage() {
         title="Overview"
         sub="Accounts, partner organisations and activity across the whole platform."
         action={
-          <Link className="btn" href="/admin/users/new">
-            ＋ Add user
-          </Link>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link className="btn secondary" href="/admin/partners">
+              Partner organisations →
+            </Link>
+            <Link className="btn" href="/admin/users/new">
+              ＋ Add user
+            </Link>
+          </div>
         }
       />
       <div className="metrics">
-        <Metric href="/admin/users" label="Users" value={d.users.total} note={`${d.users.active} active · ${d.users.inactive} deactivated`} />
-        <Metric href="/admin/users?tab=partners" label="Partner organisations" value={d.partners.total} note={`${d.partners.active} active · ${d.partners.invited} invited or suspended`} />
+        <Metric href="/admin/partners" label="Partner organisations" value={d.partners.total} note={`${d.partners.active} active · ${d.partners.invited} invited or suspended`} />
+        <Metric href="/admin/reviewers" label="Programme reviewers" value={d.users.byRole.REVIEWER ?? 0} note="Auditors with review permissions" />
+        <Metric href="/admin/users" label="All users" value={d.users.total} note={`${d.users.active} active · ${d.users.inactive} deactivated`} />
         <Metric label="Funding approved" value={money(d.funding.approvedAmount)} note={`${d.funding.total} requests · ${d.funding.submitted} in review`} />
-        <Metric label="Claims paid" value={money(d.claims.paidAmount)} note={`${money(d.claims.approvedAmount)} approved · ${d.claims.submitted} in review`} />
       </div>
       <div className="grid">
         <section className="panel flush">
           <div className="panelhead">
             <h2>Recent activity</h2>
-            <span className="muted small">Audit log · latest 12</span>
+            <span className="muted small">
+              Audit log · {d.pagination ? `Showing ${(page - 1) * 10 + 1}–${Math.min(page * 10, d.pagination.total)} of ${d.pagination.total}` : '10 per page'}
+            </span>
           </div>
           <div className="tablewrap">
             <table>
@@ -75,17 +84,52 @@ export default async function AdminOverviewPage() {
               </tbody>
             </table>
           </div>
+          {d.pagination && d.pagination.totalPages > 1 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px', borderTop: '1px solid var(--line)' }}>
+              <span className="muted small">
+                Page {d.pagination.page} of {d.pagination.totalPages}
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {d.pagination.page > 1 ? (
+                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page - 1}`}>
+                    ← Previous
+                  </Link>
+                ) : (
+                  <button className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px', opacity: 0.5, cursor: 'not-allowed' }} disabled>
+                    ← Previous
+                  </button>
+                )}
+                {d.pagination.page < d.pagination.totalPages ? (
+                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page + 1}`}>
+                    Next →
+                  </Link>
+                ) : (
+                  <button className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px', opacity: 0.5, cursor: 'not-allowed' }} disabled>
+                    Next →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </section>
         <div>
           <section className="panel">
             <h3>Accounts by role</h3>
             <Kv k="Partner users" v={d.users.byRole.PARTNER ?? 0} />
             <Kv k="Programme reviewers" v={d.users.byRole.REVIEWER ?? 0} />
-            <Kv k="Platform admins" v={d.users.byRole.ADMIN ?? 0} />
+            <Kv k="Tenant admins" v={d.users.byRole.ADMIN ?? 0} />
             <Kv k="Signed in this week" v={d.users.activeThisWeek} />
-            <Link className="btn secondary spaced" href="/admin/users">
-              Manage users →
-            </Link>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '14px' }}>
+              <Link className="btn secondary" href="/admin/partners">
+                Partners →
+              </Link>
+              <Link className="btn secondary" href="/admin/reviewers">
+                Reviewers →
+              </Link>
+              <Link className="btn secondary" href="/admin/users">
+                All users →
+              </Link>
+            </div>
           </section>
           <section className="panel">
             <h3>Programme settings</h3>
