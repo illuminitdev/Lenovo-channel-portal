@@ -32,6 +32,12 @@ const TITLES: [RegExp, Title | ((role: Role) => Title)][] = [
   [/^\/admin\/partners\/new$/, ['Add organisation', 'Create a partner organisation.']],
   [/^\/admin\/partners\/\d+$/, ['Edit organisation', 'Organisation details, segment, status and budget.']],
   [/^\/admin\/settings$/, ['Settings', 'Programme rules used across all portals.']],
+  [/^\/platform$/, ['Platform overview', 'Tenants, tenant admins and pending workspace access requests.']],
+  [/^\/platform\/requests$/, ['Access requests', 'Review and approve tenant admin workspace access requests.']],
+  [/^\/platform\/tenants\/\d+$/, ['Manage tenant', 'Workspace status, tenant admins and user accounts.']],
+  [/^\/platform\/tenants$/, ['Tenants & admins', 'Company workspaces, tenant admins and their user accounts.']],
+  [/^\/platform\/admins\/\d+$/, ['Manage tenant admin', 'Tenant admin account details, password and workspace assignment.']],
+  [/^\/platform\/profile$/, ['Profile', 'Your platform admin account and sign-in password.']],
 ];
 
 export function TopbarTitle({ role }: { role: Role }) {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db } from '../db';
-import { assertPartnerAccess, auth, ownPartnerId, role, type AuthUser } from '../auth';
+import { assertPartnerAccess, auth, ownPartnerId, ownTenantId, role, type AuthUser } from '../auth';
 import { badRequest, conflict, notFound } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { audit } from '../services/audit';
@@ -23,18 +23,20 @@ const partnerIdParam = (ctx: Ctx, user: AuthUser) => (ctx.params.id === 'me' ? o
 
 // ---------- Partners ----------
 
-programmeRoutes.get('/partners', auth, role('REVIEWER'), () =>
+programmeRoutes.get('/partners', auth, role('REVIEWER'), (ctx) =>
   db.many(
     `SELECT p.*,
             COALESCE((SELECT SUM(points) FROM points_entries e WHERE e.partner_id = p.id AND e.status = 'Approved'), 0)::int AS points,
             (SELECT COUNT(*) FROM benefit_requests r WHERE r.partner_id = p.id AND r.status = 'Pending')::int AS pending_benefits
-       FROM partners p ORDER BY p.code`,
+       FROM partners p WHERE p.tenant_id = $1 ORDER BY p.code`,
+    [ownTenantId(ctx.me)],
   ),
 );
 
 programmeRoutes.get('/partners/:id', auth, async (ctx) => {
   const id = partnerIdParam(ctx, ctx.me);
-  const partner = await db.maybe('SELECT * FROM partners WHERE id = $1', [id]);
+  const tenantId = ownTenantId(ctx.me);
+  const partner = await db.maybe('SELECT * FROM partners WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
   if (!partner) throw notFound('Partner not found.');
   assertPartnerAccess(ctx.me, partner.id);
   return { ...partner, points: (await pointsFor(partner.id)).balance };
@@ -50,11 +52,20 @@ const ProfileBody = z.object({
 
 programmeRoutes.put('/partners/:id', auth, async (ctx) => {
   const id = partnerIdParam(ctx, ctx.me);
+  const tenantId = ownTenantId(ctx.me);
   assertPartnerAccess(ctx.me, id);
   const b = ProfileBody.parse(await ctx.json());
-  const n = await db.run('UPDATE partners SET name=$1, contact=$2, email=$3, focus=$4, goal=$5 WHERE id=$6', [b.name, b.contact, b.email, b.focus, b.goal, id]);
+  const n = await db.run('UPDATE partners SET name=$1, contact=$2, email=$3, focus=$4, goal=$5 WHERE id=$6 AND tenant_id=$7', [
+    b.name,
+    b.contact,
+    b.email,
+    b.focus,
+    b.goal,
+    id,
+    tenantId,
+  ]);
   if (!n) throw notFound('Partner not found.');
-  await audit({ userId: ctx.me.id, entity: 'partner', entityId: id, action: 'Profile updated' });
+  await audit({ userId: ctx.me.id, tenantId, entity: 'partner', entityId: id, action: 'Profile updated' });
   return { ok: true };
 });
 
@@ -62,14 +73,15 @@ programmeRoutes.put('/partners/:id', auth, async (ctx) => {
 
 programmeRoutes.get('/benefits', auth, async (ctx) => {
   const user = ctx.me;
-  const partner = user.partnerId ? await db.maybe('SELECT segment FROM partners WHERE id = $1', [user.partnerId]) : undefined;
+  const tenantId = ownTenantId(user);
+  const partner = user.partnerId ? await db.maybe('SELECT segment FROM partners WHERE id = $1 AND tenant_id = $2', [user.partnerId, tenantId]) : undefined;
   const items = await db.many('SELECT * FROM benefit_items ORDER BY id');
   const requests = await db.many(
     `SELECT r.id, b.name AS benefit, p.name AS partner, r.note, r.status, r.decision_note, r.created_at
        FROM benefit_requests r JOIN benefit_items b ON b.id = r.benefit_id JOIN partners p ON p.id = r.partner_id
-      ${user.role === 'PARTNER' ? 'WHERE r.partner_id = $1' : ''}
+      WHERE p.tenant_id = $1 ${user.role === 'PARTNER' ? 'AND r.partner_id = $2' : ''}
       ORDER BY r.created_at DESC`,
-    user.role === 'PARTNER' ? [user.partnerId] : [],
+    user.role === 'PARTNER' ? [tenantId, user.partnerId] : [tenantId],
   );
   return { items: items.map((b) => ({ ...b, eligible: !partner || b.segment === 'All' || b.segment === partner.segment })), requests };
 });
@@ -93,12 +105,16 @@ const Decision = z.object({ decision: z.enum(['Approved', 'Rejected']), note: z.
 
 programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), async (ctx) => {
   const { decision, note } = Decision.parse(await ctx.json());
-  const r = await db.maybe('SELECT id, status FROM benefit_requests WHERE id = $1', [ctx.param('id')]);
+  const tenantId = ownTenantId(ctx.me);
+  const r = await db.maybe(
+    `SELECT r.id, r.status FROM benefit_requests r JOIN partners p ON p.id = r.partner_id WHERE r.id = $1 AND p.tenant_id = $2`,
+    [ctx.param('id'), tenantId],
+  );
   if (!r) throw notFound();
   if (r.status !== 'Pending') throw conflict('Only pending requests can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');
   await db.run('UPDATE benefit_requests SET status=$1, decision_note=$2 WHERE id=$3', [decision, note || null, r.id]);
-  await audit({ userId: ctx.me.id, entity: 'benefit', entityId: r.id, action: `Decision: ${decision}`, fromStatus: 'Pending', toStatus: decision, note });
+  await audit({ userId: ctx.me.id, tenantId, entity: 'benefit', entityId: r.id, action: `Decision: ${decision}`, fromStatus: 'Pending', toStatus: decision, note });
   return { ok: true };
 });
 
@@ -106,7 +122,7 @@ programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), 
 
 programmeRoutes.get('/rewards', auth, async (ctx) => {
   const items = await db.many('SELECT * FROM reward_items ORDER BY cost');
-  const pointsPerActivity = settings().pointsPerActivity;
+  const pointsPerActivity = settings(ownTenantId(ctx.me)).pointsPerActivity;
   if (ctx.me.role !== 'PARTNER') return { items, pointsPerActivity, balance: null, available: null, entries: [] };
   const { balance, available } = await pointsFor(ctx.me.partnerId!);
   const entries = await db.many(
@@ -118,16 +134,17 @@ programmeRoutes.get('/rewards', auth, async (ctx) => {
 
 programmeRoutes.post('/rewards/earn', auth, role('PARTNER'), async (ctx) => {
   const partnerId = ownPartnerId(ctx.me);
+  const tenantId = ownTenantId(ctx.me);
   const b = z
     .object({ activity: z.string().trim().min(1, 'Name the activity.').max(120), evidence: z.string().trim().min(1, 'Describe the evidence.').max(500) })
     .parse(await ctx.json());
   const saved = await db.one(`INSERT INTO points_entries (partner_id, kind, points, reason, evidence) VALUES ($1, 'earn', $2, $3, $4) RETURNING id`, [
     partnerId,
-    settings().pointsPerActivity,
+    settings(tenantId).pointsPerActivity,
     b.activity,
     b.evidence,
   ]);
-  await audit({ userId: ctx.me.id, entity: 'points', entityId: saved.id, action: 'Earn submitted', toStatus: 'Pending' });
+  await audit({ userId: ctx.me.id, tenantId, entity: 'points', entityId: saved.id, action: 'Earn submitted', toStatus: 'Pending' });
   ctx.status = 201;
   return saved;
 });
@@ -151,7 +168,11 @@ programmeRoutes.post('/rewards/:id/redeem', auth, role('PARTNER'), async (ctx) =
 
 programmeRoutes.post('/rewards/entries/:id/decision', auth, role('REVIEWER'), async (ctx) => {
   const { decision, note } = Decision.parse(await ctx.json());
-  const e = await db.maybe('SELECT * FROM points_entries WHERE id = $1', [ctx.param('id')]);
+  const tenantId = ownTenantId(ctx.me);
+  const e = await db.maybe(
+    `SELECT e.* FROM points_entries e JOIN partners p ON p.id = e.partner_id WHERE e.id = $1 AND p.tenant_id = $2`,
+    [ctx.param('id'), tenantId],
+  );
   if (!e) throw notFound();
   if (e.status !== 'Pending') throw conflict('Only pending entries can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');

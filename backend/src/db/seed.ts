@@ -10,19 +10,24 @@ const json = (v: unknown) => JSON.stringify(v);
 
 export async function seed() {
   await migrate(false);
-  await db.script(`TRUNCATE audit_log, settings, points_entries, reward_items, benefit_requests, benefit_items, claims, campaign_files,
-    campaigns, funding_requests, kit_customisations, learning_progress, learning_modules, campaign_kits, users, partners RESTART IDENTITY CASCADE`);
+  await db.script(`TRUNCATE tenant_access_requests, audit_log, settings, points_entries, reward_items, benefit_requests, benefit_items, claims, campaign_files,
+    campaigns, funding_requests, kit_customisations, learning_progress, learning_modules, campaign_kits, users, partners, tenants RESTART IDENTITY CASCADE`);
 
   await db.tx(async (tx) => {
+    // ---- Default Tenant ----
+    const tenant = await tx.one(`INSERT INTO tenants (name, slug, status) VALUES ('Lenovo', 'lenovo', 'Active') RETURNING id`);
+    const tenantId = tenant.id as number;
+
     // ---- Partners ----
     const names = ['Northstar Technology'];
     const focuses = ['ThinkPad workplace'];
     const partnerIds: number[] = [];
     for (const [i, name] of names.entries()) {
       const p = await tx.one(
-        `INSERT INTO partners (code, name, contact, email, focus, segment, owner, goal, status, annual_budget)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,25000) RETURNING id`,
+        `INSERT INTO partners (tenant_id, code, name, contact, email, focus, segment, owner, goal, status, annual_budget)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,25000) RETURNING id`,
         [
+          tenantId,
           `BP-${String(i + 1).padStart(3, '0')}`,
           name,
           'Alex Morgan',
@@ -39,19 +44,21 @@ export async function seed() {
     const northstar = partnerIds[0];
 
     // ---- Users (passwords stored as bcrypt hashes) ----
-    const user = async (email: string, pw: string, name: string, role: string, partnerId: number | null) =>
+    const user = async (email: string, pw: string, name: string, role: string, partnerId: number | null, userTenantId: number | null) =>
       (
-        await tx.one('INSERT INTO users (email, password_hash, name, role, partner_id) VALUES ($1,$2,$3,$4,$5) RETURNING id', [
+        await tx.one('INSERT INTO users (email, password_hash, name, role, partner_id, tenant_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
           email,
           await bcrypt.hash(pw, 10),
           name,
           role,
           partnerId,
+          userTenantId,
         ])
       ).id as number;
-    const partnerUser = await user('partner@demo.example', 'PartnerDemo26!', 'Partner marketer', 'PARTNER', northstar);
-    await user('reviewer@demo.example', 'ReviewerDemo26!', 'Programme reviewer', 'REVIEWER', null);
-    await user('admin@lenovo.com', 'lenovo@2026', 'Tenant admin', 'ADMIN', null);
+    const partnerUser = await user('partner@demo.example', 'PartnerDemo26!', 'Partner marketer', 'PARTNER', northstar, tenantId);
+    await user('reviewer@demo.example', 'ReviewerDemo26!', 'Programme reviewer', 'REVIEWER', null, tenantId);
+    await user('admin@lenovo.com', 'lenovo@2026', 'Tenant admin', 'ADMIN', null, tenantId);
+    await user('admin@ushodaya.com', 'ushodaya2026!', 'Platform admin', 'PLATFORM_ADMIN', null, null);
 
     // ---- Campaign kits ----
     const kitAssets = (n: number) =>
@@ -200,10 +207,11 @@ export async function seed() {
       ]);
   });
 
-  console.log(`Seeded: 1 partner, 3 users, 3 kits, 3 modules, funding requests, benefits and rewards.`);
+  console.log(`Seeded: 1 tenant, 1 partner, 4 users, 3 kits, 3 modules, funding requests, benefits and rewards.`);
   console.log('  partner@demo.example / PartnerDemo26!');
   console.log('  reviewer@demo.example / ReviewerDemo26!');
   console.log('  admin@lenovo.com / lenovo@2026 (tenant admin)');
+  console.log('  admin@ushodaya.com / ushodaya2026! (platform admin)');
 }
 
 if (require.main === module) {

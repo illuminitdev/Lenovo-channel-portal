@@ -4,11 +4,31 @@ import { useState } from 'react';
 import { LuEye, LuEyeOff } from 'react-icons/lu';
 
 /** Password field with an eye button to show or hide what was typed. */
-export function PasswordInput({ id, name, autoComplete = 'current-password' }: { id: string; name: string; autoComplete?: string }) {
+export function PasswordInput({
+  id,
+  name,
+  autoComplete = 'current-password',
+  placeholder,
+  minLength,
+}: {
+  id: string;
+  name: string;
+  autoComplete?: string;
+  placeholder?: string;
+  minLength?: number;
+}) {
   const [visible, setVisible] = useState(false);
   return (
     <div className="password-field">
-      <input id={id} name={name} type={visible ? 'text' : 'password'} autoComplete={autoComplete} required />
+      <input
+        id={id}
+        name={name}
+        type={visible ? 'text' : 'password'}
+        autoComplete={autoComplete}
+        placeholder={placeholder}
+        minLength={minLength}
+        required
+      />
       <button
         type="button"
         className="password-toggle"

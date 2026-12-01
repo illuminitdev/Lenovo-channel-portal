@@ -27,8 +27,13 @@ function rateLimit(ctx: Ctx) {
 
 export async function publicUser(id: number) {
   const u = await db.one(
-    `SELECT u.id, u.email, u.name, u.role, p.id AS partner_id, p.name AS partner_name, p.code AS partner_code, p.segment AS partner_segment
-       FROM users u LEFT JOIN partners p ON p.id = u.partner_id WHERE u.id = $1`,
+    `SELECT u.id, u.email, u.name, u.role,
+            p.id AS partner_id, p.name AS partner_name, p.code AS partner_code, p.segment AS partner_segment,
+            t.id AS tenant_id, t.name AS tenant_name, t.slug AS tenant_slug
+       FROM users u
+       LEFT JOIN partners p ON p.id = u.partner_id
+       LEFT JOIN tenants t ON t.id = u.tenant_id
+      WHERE u.id = $1`,
     [id],
   );
   return {
@@ -37,6 +42,7 @@ export async function publicUser(id: number) {
     name: u.name,
     role: u.role,
     partner: u.partnerId ? { id: u.partnerId, name: u.partnerName, code: u.partnerCode, segment: u.partnerSegment } : null,
+    tenant: u.tenantId ? { id: u.tenantId, name: u.tenantName, slug: u.tenantSlug } : null,
   };
 }
 
@@ -50,11 +56,31 @@ authRoutes.post('/login', async (ctx) => {
   const parsed = LoginBody.safeParse(await ctx.json());
   const fail = new HttpError(401, 'Email or password not recognised.');
   if (!parsed.success) throw fail;
-  const user = await db.maybe('SELECT id, password_hash, active FROM users WHERE email = $1', [parsed.data.email]);
+  const user = await db.maybe(
+    `SELECT u.id, u.password_hash, u.active, t.status AS tenant_status
+       FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id
+      WHERE lower(u.email) = lower($1)`,
+    [parsed.data.email],
+  );
+  if (!user) {
+    const req = await db.maybe(
+      `SELECT status, decision_note FROM tenant_access_requests WHERE lower(email) = lower($1) ORDER BY id DESC LIMIT 1`,
+      [parsed.data.email],
+    );
+    if (req?.status === 'Pending') {
+      throw new HttpError(403, 'Your access request is pending approval.');
+    }
+    if (req?.status === 'Rejected') {
+      throw new HttpError(403, req.decisionNote ? `Your access request was rejected: ${req.decisionNote}` : 'Your access request was rejected.');
+    }
+  }
   // Compare against a dummy hash when the email is unknown, so timing does not reveal which emails exist.
   const ok = await bcrypt.compare(parsed.data.password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || !ok) throw fail;
-  if (!user.active) throw new HttpError(403, 'This account has been deactivated. Contact your platform administrator.');
+  if (!user.active) throw new HttpError(403, 'This account has been deactivated. Contact your administrator.');
+  if (user.tenantStatus && user.tenantStatus !== 'Active') {
+    throw new HttpError(403, 'This company workspace has been suspended. Contact an administrator.');
+  }
   await db.run('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
   const token = signToken(user.id);
   // The Next.js app stores the token in its own cookie; the cookie here helps direct API use and tests.
@@ -63,6 +89,49 @@ authRoutes.post('/login', async (ctx) => {
     `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${env.isProd ? '; Secure' : ''}`,
   );
   return { user: await publicUser(user.id), token, expiresIn: SESSION_SECONDS };
+});
+
+const RegisterBody = z.object({
+  name: z.string().trim().min(1, 'Full name is required.').max(80),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
+  company: z.string().trim().min(1, 'Company name is required.').max(80),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(200),
+});
+
+/** Public signup: submits a Tenant Admin access request for Platform Admin approval. */
+authRoutes.post('/register', async (ctx) => {
+  rateLimit(ctx);
+  const body = RegisterBody.parse(await ctx.json());
+  if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [body.email])) {
+    throw new HttpError(409, 'An account with this email already exists. Try signing in.');
+  }
+  if (await db.maybe(`SELECT id FROM tenant_access_requests WHERE lower(email) = lower($1) AND status = 'Pending'`, [body.email])) {
+    throw new HttpError(409, 'An access request for this email is already pending approval.');
+  }
+  if (
+    await db.maybe(
+      `SELECT u.id FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE lower(t.name) = lower($1) AND u.role = 'ADMIN'`,
+      [body.company],
+    )
+  ) {
+    throw new HttpError(409, 'This company workspace already has a tenant administrator.');
+  }
+  const hash = await bcrypt.hash(body.password, 10);
+  const saved = await db.one(
+    `INSERT INTO tenant_access_requests (name, email, company_name, password_hash)
+     VALUES ($1, $2, $3, $4) RETURNING id`,
+    [body.name, body.email, body.company, hash],
+  );
+  await audit({
+    tenantId: null,
+    entity: 'access_request',
+    entityId: saved.id,
+    action: 'Access requested',
+    toStatus: 'Pending',
+    note: `${body.company} · ${body.email}`,
+  });
+  ctx.status = 201;
+  return { ok: true, id: saved.id };
 });
 
 authRoutes.post('/logout', (ctx) => {

@@ -15,7 +15,7 @@ const SUBMISSION = `(a.action IN ('Submitted for review', 'Claim submitted', 'Re
 
 /** Each audit row joined to the record it is about, with partner, title and link. */
 const RESOLVED = `
-  SELECT a.id, a.entity, a.action, a.note, a.created_at, a.user_id,
+  SELECT a.id, a.entity, a.action, a.note, a.created_at, a.user_id, a.tenant_id,
          COALESCE(f1.partner_id, f2.partner_id, f3.partner_id, br.partner_id, pe.partner_id) AS partner_id,
          COALESCE(f1.code, cl.code) AS code,
          COALESCE(f1.title, f2.title, f3.title, bi.name, pe.reason, pa.name) AS subject,
@@ -54,8 +54,12 @@ function linkFor(entity: string, fundingId: number | null, role: AuthUser['role'
       return '/admin/users?tab=partners';
     case 'settings':
       return '/admin/settings';
+    case 'access_request':
+      return role === 'PLATFORM_ADMIN' ? '/platform/requests' : '/admin';
+    case 'tenant':
+      return role === 'PLATFORM_ADMIN' ? '/platform/tenants' : '/admin';
     default:
-      return '/admin/users';
+      return role === 'PLATFORM_ADMIN' ? '/platform/admins' : '/admin/users';
   }
 }
 
@@ -75,11 +79,14 @@ async function notificationsFor(user: AuthUser) {
              AND r.action NOT IN ('Created', 'Draft saved')
              AND (r.user_id IS NULL OR r.user_id NOT IN (SELECT id FROM users WHERE partner_id = $1))`;
   } else if (user.role === 'REVIEWER') {
-    params.push(user.id);
-    where = `r.entity IN ('funding','assets','claim','benefit','points') AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    params.push(user.id, user.tenantId);
+    where = `r.entity IN ('funding','assets','claim','benefit','points') AND r.tenant_id = $2 AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
+  } else if (user.role === 'ADMIN') {
+    params.push(user.id, user.tenantId);
+    where = `r.entity IN ('user','partner','settings','access_request','tenant') AND r.tenant_id = $2 AND (r.user_id IS NULL OR r.user_id <> $1)`;
   } else {
     params.push(user.id);
-    where = `r.entity IN ('user','partner','settings') AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    where = `r.entity IN ('access_request','tenant','user') AND (r.user_id IS NULL OR r.user_id <> $1)`;
   }
   const [me, rows] = await Promise.all([
     db.one('SELECT notifications_seen_at FROM users WHERE id = $1', [user.id]),
