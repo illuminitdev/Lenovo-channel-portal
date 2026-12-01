@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { auth } from '../auth';
+import { auth, ownTenantId } from '../auth';
 import { sendDownload } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { round2 } from '../services/rules';
@@ -9,9 +9,10 @@ export const reportRoutes = new Router();
 
 async function buildReport(ctx: Ctx) {
   const user = ctx.me;
+  const tenantId = ownTenantId(user);
   const quarter = ctx.query.get('quarter');
-  const conditions = [`f.status <> 'Draft'`];
-  const params: unknown[] = [];
+  const conditions = [`f.status <> 'Draft'`, `p.tenant_id = $1`];
+  const params: unknown[] = [tenantId];
   if (user.role === 'PARTNER') {
     params.push(user.partnerId);
     conditions.push(`f.partner_id = $${params.length}`);
@@ -24,9 +25,9 @@ async function buildReport(ctx: Ctx) {
     loadFunding(conditions.join(' AND '), params, 'f.date, f.id'),
     db.one(
       user.role === 'PARTNER'
-        ? `SELECT COUNT(*)::int AS n FROM audit_log a JOIN users u ON u.id = a.user_id WHERE a.entity = 'kit' AND a.action = 'Exported' AND u.partner_id = $1`
-        : `SELECT COUNT(*)::int AS n FROM audit_log WHERE entity = 'kit' AND action = 'Exported'`,
-      user.role === 'PARTNER' ? [user.partnerId] : [],
+        ? `SELECT COUNT(*)::int AS n FROM audit_log a JOIN users u ON u.id = a.user_id WHERE a.entity = 'kit' AND a.action = 'Exported' AND u.partner_id = $1 AND u.tenant_id = $2`
+        : `SELECT COUNT(*)::int AS n FROM audit_log WHERE entity = 'kit' AND action = 'Exported' AND tenant_id = $1`,
+      user.role === 'PARTNER' ? [user.partnerId, tenantId] : [tenantId],
     ),
   ]);
   const claims = rows.map((r) => r.campaign?.claim).filter((c): c is NonNullable<typeof c> => !!c);

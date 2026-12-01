@@ -55,7 +55,17 @@ async function UsersTab({ meId, q, params }: { meId: number; q: string; params: 
     <>
       <FilterBar action="/admin/users">
         <input name="q" aria-label="Search users" placeholder="Search name, email or organisation" defaultValue={params.q ?? ''} />
-        <AutoSubmitSelect name="role" label="Role" value={role} options={[['', 'All roles'], ...Object.entries(ROLE_LABELS)]} />
+        <AutoSubmitSelect
+          name="role"
+          label="Role"
+          value={role}
+          options={[
+            ['', 'All roles'],
+            ['PARTNER', ROLE_LABELS.PARTNER],
+            ['REVIEWER', ROLE_LABELS.REVIEWER],
+            ['ADMIN', ROLE_LABELS.ADMIN],
+          ]}
+        />
         <AutoSubmitSelect
           name="status"
           label="Status"

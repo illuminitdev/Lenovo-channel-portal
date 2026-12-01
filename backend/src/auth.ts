@@ -4,7 +4,7 @@ import { env } from './env';
 import { forbidden, parseCookies, unauthorized } from './lib/http';
 import type { Ctx, Step } from './lib/router';
 
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'PLATFORM_ADMIN';
 
 export interface AuthUser {
   id: number;
@@ -12,6 +12,7 @@ export interface AuthUser {
   name: string;
   role: Role;
   partnerId: number | null;
+  tenantId: number | null;
 }
 
 export const COOKIE = 'cs_session';
@@ -41,10 +42,17 @@ export const auth: Step = async (ctx) => {
     ctx.user = cached.user;
     return;
   }
-  const user = await db.maybe('SELECT id, email, name, role, partner_id, active FROM users WHERE id = $1', [userId]);
+  const user = await db.maybe(
+    `SELECT u.id, u.email, u.name, u.role, u.partner_id, u.tenant_id, u.active, t.status AS tenant_status
+       FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`,
+    [userId],
+  );
   if (!user) throw unauthorized();
   if (!user.active) throw unauthorized('This account has been deactivated.');
-  ctx.user = { id: user.id, email: user.email, name: user.name, role: user.role, partnerId: user.partnerId };
+  if (user.tenantId && user.tenantStatus && user.tenantStatus !== 'Active') {
+    throw unauthorized('This company workspace has been suspended.');
+  }
+  ctx.user = { id: user.id, email: user.email, name: user.name, role: user.role, partnerId: user.partnerId, tenantId: user.tenantId };
   userCache.set(userId, { user: ctx.user, expires: Date.now() + USER_CACHE_MS });
 };
 
@@ -71,4 +79,9 @@ export function assertPartnerAccess(user: AuthUser, partnerId: number) {
 export function ownPartnerId(user: AuthUser): number {
   if (user.role !== 'PARTNER' || !user.partnerId) throw forbidden('Only partner users can do this.');
   return user.partnerId;
+}
+
+export function ownTenantId(user: AuthUser): number {
+  if (!user.tenantId) throw forbidden('No company workspace is assigned to this account.');
+  return user.tenantId;
 }

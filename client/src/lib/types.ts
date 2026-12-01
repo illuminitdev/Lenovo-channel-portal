@@ -1,4 +1,4 @@
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'PLATFORM_ADMIN';
 
 export interface ProgrammeSettings {
   programmeName: string;
@@ -15,6 +15,7 @@ export interface User {
   name: string;
   role: Role;
   partner: { id: number; name: string; code: string; segment: string } | null;
+  tenant: { id: number; name: string; slug: string } | null;
 }
 
 export interface FileInfo {

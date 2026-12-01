@@ -57,7 +57,30 @@ export async function login(_prev: FormState, fd: FormData): Promise<FormState> 
   } catch {
     return { error: 'The backend API is not reachable. Is it running?', at: Date.now() };
   }
-  redirect(user.role === 'ADMIN' ? '/admin' : '/');
+  redirect(user.role === 'PLATFORM_ADMIN' ? '/platform' : user.role === 'ADMIN' ? '/admin' : '/');
+}
+
+export async function registerAccount(_prev: FormState, fd: FormData): Promise<FormState> {
+  const body = {
+    name: str(fd, 'name'),
+    email: str(fd, 'email'),
+    company: str(fd, 'company'),
+    password: String(fd.get('password') ?? ''),
+  };
+  if (body.password.length < 8) return { error: 'Password must be at least 8 characters.', at: Date.now() };
+  try {
+    const res = await fetch(`${API_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: data.error ?? 'Could not submit access request.', at: Date.now() };
+  } catch {
+    return { error: 'The backend API is not reachable. Is it running?', at: Date.now() };
+  }
+  return { ok: 'Access request submitted. An administrator will review your request.', at: Date.now() };
 }
 
 export async function logout() {
@@ -278,5 +301,71 @@ export async function saveSettings(_prev: FormState, fd: FormData) {
       }),
     'Settings saved. New limits apply immediately.',
   );
+}
+
+// ---------- Platform admin ----------
+
+export async function decideAccessRequest(id: number, _prev: FormState, fd: FormData) {
+  const decision = intent(fd);
+  return run(
+    () => apiSend('POST', `/platform/requests/${id}/decision`, { decision, note: str(fd, 'note') }),
+    decision === 'Approved' ? 'Access request approved. Tenant admin account created.' : 'Access request rejected.',
+  );
+}
+
+export async function createTenant(_prev: FormState, fd: FormData) {
+  return run(
+    () => apiSend('POST', '/platform/tenants', { name: str(fd, 'name'), status: str(fd, 'status') || 'Active' }),
+    undefined,
+    '/platform/tenants?saved=created',
+  );
+}
+
+export async function updateTenant(id: number, _prev: FormState, fd: FormData) {
+  return run(
+    () => apiSend('PUT', `/platform/tenants/${id}`, { name: str(fd, 'name'), status: str(fd, 'status') }),
+    undefined,
+    `/platform/tenants/${id}?saved=updated`,
+  );
+}
+
+export async function createTenantAdmin(_prev: FormState, fd: FormData) {
+  return run(
+    () =>
+      apiSend('POST', '/platform/admins', {
+        name: str(fd, 'name'),
+        email: str(fd, 'email'),
+        tenantId: Number(str(fd, 'tenantId')),
+        password: String(fd.get('password') ?? ''),
+      }),
+    undefined,
+    '/platform/tenants?saved=admin_created',
+  );
+}
+
+export async function updateTenantAdmin(id: number, _prev: FormState, fd: FormData) {
+  const tenantId = Number(str(fd, 'tenantId'));
+  return run(
+    () =>
+      apiSend('PUT', `/platform/admins/${id}`, {
+        name: str(fd, 'name'),
+        email: str(fd, 'email'),
+        tenantId,
+        active: bool(fd, 'active'),
+      }),
+    undefined,
+    `/platform/tenants/${tenantId}?saved=admin_updated`,
+  );
+}
+
+export async function resetTenantAdminPassword(id: number, _prev: FormState, fd: FormData) {
+  return run(
+    () => apiSend('POST', `/platform/admins/${id}/password`, { password: String(fd.get('password') ?? '') }),
+    'Password reset. Share it with the tenant admin securely.',
+  );
+}
+
+export async function deleteTenantAdmin(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/platform/admins/${id}`), undefined, '/platform/tenants?saved=admin_deleted');
 }
 

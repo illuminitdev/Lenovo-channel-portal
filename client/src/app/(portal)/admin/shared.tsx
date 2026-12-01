@@ -45,6 +45,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
   ADMIN: 'Tenant admin',
+  PLATFORM_ADMIN: 'Platform admin',
 };
 
 type Action = (prev: FormState, fd: FormData) => Promise<FormState>;

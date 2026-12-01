@@ -5,7 +5,7 @@
  */
 import { settings } from './settings';
 
-const share = () => settings().contributionPercent / 100;
+const share = (tenantId?: number | null) => settings(tenantId).contributionPercent / 100;
 
 export const CAMPAIGN_TYPES = ['Webinar', 'Customer event', 'Email campaign', 'Digital campaign'] as const;
 export type CampaignType = (typeof CAMPAIGN_TYPES)[number];
@@ -36,12 +36,13 @@ export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export const gbp = (n: number) => '£' + n.toLocaleString('en-GB', { maximumFractionDigits: 2 });
 
-export function fundingProblem(input: { quarter: string; date: string; eligibleCost: number; amount: number }, available: number): string {
+export function fundingProblem(input: { quarter: string; date: string; eligibleCost: number; amount: number }, available: number, tenantId?: number | null): string {
   if (quarterOf(input.date) !== input.quarter) return 'The execution date must fall within the selected funding quarter.';
   if (!(input.eligibleCost > 0)) return 'Eligible cost must be greater than zero.';
   if (!(input.amount > 0)) return 'Requested funding must be greater than zero.';
-  if (input.amount > input.eligibleCost * share()) return `Requested funding must be at most ${settings().contributionPercent}% of eligible cost.`;
-  if (input.amount > settings().maxRequestGbp) return `Requested funding must be at most ${gbp(settings().maxRequestGbp)}.`;
+  const s = settings(tenantId);
+  if (input.amount > input.eligibleCost * share(tenantId)) return `Requested funding must be at most ${s.contributionPercent}% of eligible cost.`;
+  if (input.amount > s.maxRequestGbp) return `Requested funding must be at most ${gbp(s.maxRequestGbp)}.`;
   if (input.amount > available) return `Requested funding exceeds the available budget of ${gbp(available)}.`;
   return '';
 }
@@ -65,4 +66,5 @@ export function resultsProblem(type: string, values: Record<string, unknown>, sp
 }
 
 /** Maximum claim: the contribution share of actual eligible spend, capped at the approved allocation. */
-export const claimLimit = (approved: number, spend: number | null | undefined) => round2(Math.min(approved, Number(spend || 0) * share()));
+export const claimLimit = (approved: number, spend: number | null | undefined, tenantId?: number | null) =>
+  round2(Math.min(approved, Number(spend || 0) * share(tenantId)));

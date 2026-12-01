@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db, type Executor } from '../db';
-import { assertPartnerAccess, auth, ownPartnerId, role, type AuthUser } from '../auth';
+import { assertPartnerAccess, auth, ownPartnerId, ownTenantId, role, type AuthUser } from '../auth';
 import { badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit, history } from '../services/audit';
@@ -15,6 +15,7 @@ export async function getFunding(id: number, user: AuthUser) {
   if (!Number.isInteger(id)) throw notFound();
   const [f] = await loadFunding('f.id = $1', [id]);
   if (!f) throw notFound('Funding request not found.');
+  if (user.role !== 'PLATFORM_ADMIN' && f.tenantId !== ownTenantId(user)) throw notFound('Funding request not found.');
   assertPartnerAccess(user, f.partnerId);
   if (user.role !== 'PARTNER' && f.status === 'Draft') throw notFound('Funding request not found.');
   return f;
@@ -48,8 +49,9 @@ const Decision = z.object({
 fundingRoutes.get('/', auth, async (ctx) => {
   const user = ctx.me;
   const quarter = ctx.query.get('quarter');
-  const conditions: string[] = [];
-  const params: unknown[] = [];
+  const tenantId = ownTenantId(user);
+  const conditions: string[] = [`p.tenant_id = $1`];
+  const params: unknown[] = [tenantId];
   if (user.role === 'PARTNER') {
     params.push(user.partnerId);
     conditions.push(`f.partner_id = $${params.length}`);
@@ -75,9 +77,9 @@ fundingRoutes.get('/:id', auth, async (ctx) => {
   return { item: publicFunding(f), budget, history: hist };
 });
 
-async function saveFunding(body: z.infer<typeof FundingBody>, partnerId: number, userId: number, existingId?: number) {
+async function saveFunding(body: z.infer<typeof FundingBody>, partnerId: number, userId: number, tenantId: number, existingId?: number) {
   const budget = await partnerBudget(partnerId, existingId);
-  const problem = fundingProblem(body, budget.available);
+  const problem = fundingProblem(body, budget.available, tenantId);
   if (problem) throw badRequest(problem);
   if (body.submit && !body.attest) throw badRequest('Confirm that funding approval will be obtained before committing spend.');
   if (body.kitId && !(await db.maybe('SELECT id FROM campaign_kits WHERE id = $1', [body.kitId]))) throw badRequest('Unknown campaign kit.');
@@ -116,7 +118,7 @@ fundingRoutes.post('/', auth, role('PARTNER'), async (ctx) => {
     throw forbidden(`This organisation is ${partner.status.toLowerCase()} and cannot submit funding requests.`);
   }
   const body = FundingBody.parse(await ctx.json());
-  const id = await saveFunding(body, ownPartnerId(user), user.id);
+  const id = await saveFunding(body, ownPartnerId(user), user.id, ownTenantId(user));
   await audit({ userId: user.id, entity: 'funding', entityId: id, action: 'Created', toStatus: 'Draft' });
   if (body.submit) await audit({ userId: user.id, entity: 'funding', entityId: id, action: 'Submitted for review', fromStatus: 'Draft', toStatus: 'Submitted' });
   ctx.status = 201;
@@ -128,7 +130,7 @@ fundingRoutes.put('/:id', auth, role('PARTNER'), async (ctx) => {
   const f = await getFunding(ctx.param('id'), user);
   if (isLocked(f.status)) throw conflict(`This request is ${f.status.toLowerCase()} and can no longer be edited.`);
   const body = FundingBody.parse(await ctx.json());
-  await saveFunding(body, f.partnerId, user.id, f.id);
+  await saveFunding(body, f.partnerId, user.id, f.tenantId, f.id);
   await audit({
     userId: user.id,
     entity: 'funding',
