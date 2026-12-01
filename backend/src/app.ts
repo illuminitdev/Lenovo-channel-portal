@@ -13,12 +13,13 @@ import { reviewRoutes } from './routes/reviews';
 import { reportRoutes } from './routes/reports';
 import { programmeRoutes } from './routes/programme';
 import { adminRoutes } from './routes/admin';
+import { platformRoutes } from './routes/platform';
 import { notificationRoutes } from './routes/notifications';
 
 const api = new Router()
   .get('/api/health', () => ({ ok: true }))
   // Programme limits, for the client to show and pre-check. Any signed-in user.
-  .get('/api/settings', auth, () => settings())
+  .get('/api/settings', auth, (ctx) => settings(ctx.me.tenantId))
   .use('/api/auth', authRoutes)
   .use('/api/funding', fundingRoutes)
   .use('/api/campaigns', campaignRoutes)
@@ -27,6 +28,7 @@ const api = new Router()
   .use('/api/reviews', reviewRoutes)
   .use('/api/reports', reportRoutes)
   .use('/api/admin', adminRoutes)
+  .use('/api/platform', platformRoutes)
   .use('/api/notifications', notificationRoutes)
   .use('/api', programmeRoutes);
 

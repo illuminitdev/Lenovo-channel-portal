@@ -1,11 +1,8 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { login } from '@/lib/actions';
 import { brand } from '@/lib/brand';
 import { getUser, homeFor } from '@/lib/session';
-import { ActionForm, Submit } from '@/components/forms';
-import { PasswordInput } from '@/components/PasswordInput';
-import { DemoCredentials } from '@/components/DemoCredentials';
+import { AuthForms } from './AuthForms';
 import { LuChartNoAxesCombined, LuPlay, LuUsers } from 'react-icons/lu';
 
 const journeyIcons = [LuChartNoAxesCombined, LuPlay, LuUsers];
@@ -51,27 +48,7 @@ export default async function LoginPage() {
       </section>
 
       <section className="login-form-wrap">
-        <div className="login-form">
-          <p className="login-eyebrow">{brand.programme}</p>
-          <h2>Welcome to {brand.product}</h2>
-          <p className="login-lead">Sign in to your workspace.</p>
-          <ActionForm action={login}>
-            <div className="field">
-              <label htmlFor="login-email">Email address</label>
-              <input id="login-email" name="email" type="email" autoComplete="username" required placeholder="you@company.com" />
-            </div>
-            <div className="field">
-              <label htmlFor="login-password">Password</label>
-              <PasswordInput id="login-password" name="password" />
-            </div>
-            <div className="login-submit">
-              <Submit>Sign in →</Submit>
-            </div>
-          </ActionForm>
-
-          <p className="muted small spaced">No account yet? Ask your programme administrator to create one for you.</p>
-          <DemoCredentials />
-        </div>
+        <AuthForms productName={brand.product} programmeName={brand.programme} />
       </section>
     </div>
   );

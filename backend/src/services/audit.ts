@@ -2,6 +2,7 @@ import { db } from '../db';
 
 export interface AuditEntry {
   userId?: number;
+  tenantId?: number | null;
   entity: string;
   entityId: number;
   action: string;
@@ -12,8 +13,9 @@ export interface AuditEntry {
 
 export function audit(e: AuditEntry) {
   return db.run(
-    'INSERT INTO audit_log (user_id, entity, entity_id, action, from_status, to_status, note) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-    [e.userId ?? null, e.entity, e.entityId, e.action, e.fromStatus ?? null, e.toStatus ?? null, e.note || null],
+    `INSERT INTO audit_log (user_id, tenant_id, entity, entity_id, action, from_status, to_status, note)
+     VALUES ($1, COALESCE($2::int, (SELECT tenant_id FROM users WHERE id = $1)), $3, $4, $5, $6, $7, $8)`,
+    [e.userId ?? null, e.tenantId ?? null, e.entity, e.entityId, e.action, e.fromStatus ?? null, e.toStatus ?? null, e.note || null],
   );
 }
 

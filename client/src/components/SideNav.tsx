@@ -63,18 +63,28 @@ const NAV: Record<Role, { main: Item[]; programme?: Item[] }> = {
       ['/admin/profile', LuUserRound, 'Profile'],
     ],
   },
+  PLATFORM_ADMIN: {
+    main: [
+      ['/platform', LuLayoutDashboard, 'Overview'],
+      ['/platform/requests', LuClipboardCheck, 'Access requests'],
+      ['/platform/tenants', LuBuilding2, 'Tenants'],
+      ['/platform/profile', LuUserRound, 'Profile'],
+    ],
+  },
 };
 
 /** Sidebar links. Next.js <Link>: pages are server-rendered and open without a full reload. */
 export function SideNav({ role, queueCount }: { role: Role; queueCount: number }) {
   const path = usePathname();
   const active = (href: string) =>
-    href === '/' || href === '/admin' ? path === href : path === href || path.startsWith(href + '/') || (href === '/funding' && path === '/claims');
+    href === '/' || href === '/admin' || href === '/platform'
+      ? path === href
+      : path === href || path.startsWith(href + '/') || (href === '/funding' && path === '/claims');
   const link = ([href, Icon, label]: Item) => (
     <Link key={href} href={href} className={active(href) ? 'active' : undefined} aria-current={active(href) ? 'page' : undefined}>
       <Icon className="navicon" aria-hidden />
       {label}
-      {href === '/review' && queueCount > 0 && <span className="navcount">{queueCount}</span>}
+      {(href === '/review' || href === '/platform/requests') && queueCount > 0 && <span className="navcount">{queueCount}</span>}
     </Link>
   );
   const nav = NAV[role];

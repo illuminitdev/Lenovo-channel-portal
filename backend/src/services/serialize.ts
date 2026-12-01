@@ -7,7 +7,7 @@ import { EVIDENCE_KINDS, METRIC_FIELDS, claimLimit, resultsProblem, type Campaig
  */
 export async function loadFunding(where: string, params: unknown[] = [], orderBy = 'f.date DESC, f.id DESC') {
   const rows = await db.many(
-    `SELECT f.*, p.name AS partner_name, p.code AS partner_code
+    `SELECT f.*, p.name AS partner_name, p.code AS partner_code, p.tenant_id
        FROM funding_requests f JOIN partners p ON p.id = f.partner_id
       WHERE ${where}
       ORDER BY ${orderBy}`,
@@ -46,6 +46,7 @@ function serialize(f: Row, c: Row | undefined, files: Row[], claim: Row | undefi
   return {
     id: f.id as number,
     code: f.code as string,
+    tenantId: f.tenantId as number,
     partnerId: f.partnerId as number,
     partner: { id: f.partnerId as number, name: f.partnerName as string, code: f.partnerCode as string },
     kitId: f.kitId as number | null,
@@ -92,7 +93,7 @@ function serialize(f: Row, c: Row | undefined, files: Row[], claim: Row | undefi
                 decidedAt: claim.decidedAt as Date | null,
                 paymentRef: claim.paymentRef as string | null,
                 paidAt: claim.paidAt as string | null,
-                limit: claimLimit(f.amount, c.actualSpend),
+                limit: claimLimit(f.amount, c.actualSpend, f.tenantId as number),
               }
             : null,
         }

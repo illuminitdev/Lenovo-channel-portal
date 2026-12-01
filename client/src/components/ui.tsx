@@ -40,11 +40,13 @@ export function PageHead({
 }) {
   const defaultEyebrow =
     eyebrow ??
-    (role === 'REVIEWER'
-      ? 'Programme review'
-      : role === 'ADMIN'
-        ? 'Tenant administration'
-        : 'Partner workspace');
+    (role === 'PLATFORM_ADMIN'
+      ? 'Platform administration'
+      : role === 'REVIEWER'
+        ? 'Programme review'
+        : role === 'ADMIN'
+          ? 'Tenant administration'
+          : 'Partner workspace');
 
   return (
     <div className="pagetop">

@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { auth, role } from '../auth';
+import { auth, ownTenantId, role } from '../auth';
 import { Router } from '../lib/router';
 import { partnerBudget } from '../services/budget';
 import { loadFunding, publicFunding } from '../services/serialize';
@@ -7,33 +7,44 @@ import { loadFunding, publicFunding } from '../services/serialize';
 export const reviewRoutes = new Router();
 
 /** Number of items waiting for a decision (for the menu badge): one small query. */
-reviewRoutes.get('/count', auth, role('REVIEWER'), async () => {
+reviewRoutes.get('/count', auth, role('REVIEWER'), async (ctx) => {
+  const tenantId = ownTenantId(ctx.me);
   const r = await db.one(
-    `SELECT (SELECT COUNT(*) FROM funding_requests WHERE status = 'Submitted')
-          + (SELECT COUNT(*) FROM campaigns WHERE asset_status = 'Submitted')
-          + (SELECT COUNT(*) FROM claims WHERE status = 'Submitted')
-          + (SELECT COUNT(*) FROM benefit_requests WHERE status = 'Pending')
-          + (SELECT COUNT(*) FROM points_entries WHERE status = 'Pending') AS count`,
+    `SELECT (SELECT COUNT(*) FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE f.status = 'Submitted' AND p.tenant_id = $1)
+          + (SELECT COUNT(*) FROM campaigns c JOIN funding_requests f ON f.id = c.funding_id JOIN partners p ON p.id = f.partner_id WHERE c.asset_status = 'Submitted' AND p.tenant_id = $1)
+          + (SELECT COUNT(*) FROM claims cl JOIN campaigns c ON c.id = cl.campaign_id JOIN funding_requests f ON f.id = c.funding_id JOIN partners p ON p.id = f.partner_id WHERE cl.status = 'Submitted' AND p.tenant_id = $1)
+          + (SELECT COUNT(*) FROM benefit_requests br JOIN partners p ON p.id = br.partner_id WHERE br.status = 'Pending' AND p.tenant_id = $1)
+          + (SELECT COUNT(*) FROM points_entries pe JOIN partners p ON p.id = pe.partner_id WHERE pe.status = 'Pending' AND p.tenant_id = $1) AS count`,
+    [tenantId],
   );
   return { count: Number(r.count) };
 });
 
 /** Everything waiting for a programme decision. */
-reviewRoutes.get('/queue', auth, role('REVIEWER'), async () => {
+reviewRoutes.get('/queue', auth, role('REVIEWER'), async (ctx) => {
+  const tenantId = ownTenantId(ctx.me);
   const [funding, assets, claims, payments, benefits, points] = await Promise.all([
-    loadFunding(`f.status = 'Submitted'`, [], 'f.submitted_at'),
-    loadFunding(`EXISTS (SELECT 1 FROM campaigns c WHERE c.funding_id = f.id AND c.asset_status = 'Submitted')`),
-    loadFunding(`EXISTS (SELECT 1 FROM campaigns c JOIN claims cl ON cl.campaign_id = c.id WHERE c.funding_id = f.id AND cl.status = 'Submitted')`),
-    loadFunding(`EXISTS (SELECT 1 FROM campaigns c JOIN claims cl ON cl.campaign_id = c.id WHERE c.funding_id = f.id AND cl.status = 'Approved' AND cl.paid_at IS NULL)`),
+    loadFunding(`f.status = 'Submitted' AND p.tenant_id = $1`, [tenantId], 'f.submitted_at'),
+    loadFunding(`p.tenant_id = $1 AND EXISTS (SELECT 1 FROM campaigns c WHERE c.funding_id = f.id AND c.asset_status = 'Submitted')`, [tenantId]),
+    loadFunding(
+      `p.tenant_id = $1 AND EXISTS (SELECT 1 FROM campaigns c JOIN claims cl ON cl.campaign_id = c.id WHERE c.funding_id = f.id AND cl.status = 'Submitted')`,
+      [tenantId],
+    ),
+    loadFunding(
+      `p.tenant_id = $1 AND EXISTS (SELECT 1 FROM campaigns c JOIN claims cl ON cl.campaign_id = c.id WHERE c.funding_id = f.id AND cl.status = 'Approved' AND cl.paid_at IS NULL)`,
+      [tenantId],
+    ),
     db.many(
       `SELECT r.id, p.name AS partner, b.name AS benefit, r.note, r.created_at
          FROM benefit_requests r JOIN partners p ON p.id = r.partner_id JOIN benefit_items b ON b.id = r.benefit_id
-        WHERE r.status = 'Pending' ORDER BY r.created_at`,
+        WHERE r.status = 'Pending' AND p.tenant_id = $1 ORDER BY r.created_at`,
+      [tenantId],
     ),
     db.many(
       `SELECT e.id, p.name AS partner, e.kind, e.points, e.reason, e.evidence, e.created_at
          FROM points_entries e JOIN partners p ON p.id = e.partner_id
-        WHERE e.status = 'Pending' ORDER BY e.created_at`,
+        WHERE e.status = 'Pending' AND p.tenant_id = $1 ORDER BY e.created_at`,
+      [tenantId],
     ),
   ]);
   return {
