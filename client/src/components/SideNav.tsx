@@ -60,6 +60,7 @@ const NAV: Record<Role, { main: Item[]; programme?: Item[] }> = {
       ['/admin/partners', LuBuilding2, 'Partners'],
       ['/admin/reviewers', LuShieldCheck, 'Reviewers'],
       ['/admin/users', LuUsers, 'All users'],
+      ['/admin/library', LuLibrary, 'Campaign library'],
       ['/admin/settings', LuSettings, 'Settings'],
       ['/admin/profile', LuUserRound, 'Profile'],
     ],

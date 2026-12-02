@@ -41,7 +41,7 @@ reviewRoutes.get('/queue', auth, role('REVIEWER'), async (ctx) => {
       [tenantId],
     ),
     db.many(
-      `SELECT e.id, p.name AS partner, e.kind, e.points, e.reason, e.evidence, e.created_at
+      `SELECT e.id, p.name AS partner, e.kind, e.points, e.reason, e.evidence, e.proof_file_name, e.created_at
          FROM points_entries e JOIN partners p ON p.id = e.partner_id
         WHERE e.status = 'Pending' AND p.tenant_id = $1 ORDER BY e.created_at`,
       [tenantId],

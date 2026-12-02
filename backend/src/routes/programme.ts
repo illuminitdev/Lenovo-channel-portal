@@ -1,9 +1,11 @@
+import fs from 'fs';
 import { z } from 'zod';
 import { db } from '../db';
 import { assertPartnerAccess, auth, ownPartnerId, ownTenantId, role, type AuthUser } from '../auth';
-import { badRequest, conflict, notFound } from '../lib/http';
+import { badRequest, conflict, notFound, sendDownload } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { audit } from '../services/audit';
+import { filePath, removeStored, saveOptionalSingleUpload, type Saved } from '../services/files';
 import { settings } from '../services/settings';
 
 /** Partner network, benefits and rewards. */
@@ -11,7 +13,7 @@ export const programmeRoutes = new Router();
 
 async function pointsFor(partnerId: number) {
   const row = await db.one(
-    `SELECT COALESCE(SUM(points) FILTER (WHERE status = 'Approved'), 0)::int AS balance,
+    `SELECT COALESCE(SUM(points) FILTER (WHERE status IN ('Approved', 'Scheduled', 'Completed')), 0)::int AS balance,
             COALESCE(SUM(-points) FILTER (WHERE status = 'Pending' AND kind = 'redeem'), 0)::int AS reserved
        FROM points_entries WHERE partner_id = $1`,
     [partnerId],
@@ -26,7 +28,7 @@ const partnerIdParam = (ctx: Ctx, user: AuthUser) => (ctx.params.id === 'me' ? o
 programmeRoutes.get('/partners', auth, role('REVIEWER'), (ctx) =>
   db.many(
     `SELECT p.*,
-            COALESCE((SELECT SUM(points) FROM points_entries e WHERE e.partner_id = p.id AND e.status = 'Approved'), 0)::int AS points,
+            COALESCE((SELECT SUM(points) FROM points_entries e WHERE e.partner_id = p.id AND e.status IN ('Approved', 'Scheduled', 'Completed')), 0)::int AS points,
             (SELECT COUNT(*) FROM benefit_requests r WHERE r.partner_id = p.id AND r.status = 'Pending')::int AS pending_benefits
        FROM partners p WHERE p.tenant_id = $1 ORDER BY p.code`,
     [ownTenantId(ctx.me)],
@@ -240,32 +242,94 @@ programmeRoutes.post('/benefits/requests/:id/progress', auth, role('REVIEWER'), 
 // ---------- Rewards ----------
 
 programmeRoutes.get('/rewards', auth, async (ctx) => {
+  const tenantId = ownTenantId(ctx.me);
   const items = await db.many('SELECT * FROM reward_items ORDER BY cost');
-  const pointsPerActivity = settings(ownTenantId(ctx.me), ctx.me.partnerId).pointsPerActivity;
-  if (ctx.me.role !== 'PARTNER') return { items, pointsPerActivity, balance: null, available: null, entries: [] };
+  const pointsPerActivity = settings(tenantId, ctx.me.partnerId).pointsPerActivity;
+  if (ctx.me.role !== 'PARTNER') {
+    const redemptions = await db.many(
+      `SELECT e.id, p.name AS partner, e.points, e.reason, e.status, e.decision_note,
+              e.scheduled_date, e.meeting_link, e.completed_at, e.created_at
+         FROM points_entries e JOIN partners p ON p.id = e.partner_id
+        WHERE p.tenant_id = $1 AND e.kind = 'redeem' AND e.status <> 'Pending'
+        ORDER BY e.created_at DESC, e.id DESC`,
+      [tenantId],
+    );
+    return { items, pointsPerActivity, balance: null, available: null, entries: [], redemptions };
+  }
   const { balance, available } = await pointsFor(ctx.me.partnerId!);
   const entries = await db.many(
-    'SELECT id, kind, points, reason, status, decision_note, created_at FROM points_entries WHERE partner_id = $1 ORDER BY created_at DESC, id DESC',
+    `SELECT id, kind, points, reason, status, decision_note, scheduled_date, meeting_link, completed_at, proof_file_name, created_at
+       FROM points_entries WHERE partner_id = $1 ORDER BY created_at DESC, id DESC`,
     [ctx.me.partnerId],
   );
-  return { items, pointsPerActivity, balance, available, entries };
+  return { items, pointsPerActivity, balance, available, entries, redemptions: [] };
 });
 
 programmeRoutes.post('/rewards/earn', auth, role('PARTNER'), async (ctx) => {
   const partnerId = ownPartnerId(ctx.me);
   const tenantId = ownTenantId(ctx.me);
-  const b = z
-    .object({ activity: z.string().trim().min(1, 'Name the activity.').max(120), evidence: z.string().trim().min(1, 'Describe the evidence.').max(500) })
-    .parse(await ctx.json());
-  const saved = await db.one(`INSERT INTO points_entries (partner_id, kind, points, reason, evidence) VALUES ($1, 'earn', $2, $3, $4) RETURNING id`, [
-    partnerId,
-    settings(tenantId, partnerId).pointsPerActivity,
-    b.activity,
-    b.evidence,
-  ]);
-  await audit({ userId: ctx.me.id, tenantId, entity: 'points', entityId: saved.id, action: 'Earn submitted', toStatus: 'Pending' });
-  ctx.status = 201;
-  return saved;
+  const isMultipart = String(ctx.req.headers['content-type'] ?? '').includes('multipart/form-data');
+
+  let activity = '';
+  let evidence = '';
+  let uploaded: Saved | null = null;
+
+  if (isMultipart) {
+    const form = await ctx.form();
+    activity = String(form.get('activity') ?? '').trim();
+    evidence = String(form.get('evidence') ?? '').trim();
+    uploaded = await saveOptionalSingleUpload(form, 'file');
+  } else {
+    const raw = (await ctx.json()) as { activity?: unknown; evidence?: unknown };
+    activity = String(raw.activity ?? '').trim();
+    evidence = String(raw.evidence ?? '').trim();
+  }
+
+  try {
+    const parsed = z
+      .object({
+        activity: z.string().min(1, 'Name the activity.').max(120),
+        evidence: z.string().max(500),
+      })
+      .parse({ activity, evidence });
+    if (!parsed.evidence && !uploaded) {
+      throw badRequest('Describe the evidence or attach a proof file.');
+    }
+
+    const saved = await db.one(
+      `INSERT INTO points_entries (partner_id, kind, points, reason, evidence, proof_file_name, proof_stored_as, proof_mime)
+       VALUES ($1, 'earn', $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [
+        partnerId,
+        settings(tenantId, partnerId).pointsPerActivity,
+        parsed.activity,
+        parsed.evidence || (uploaded ? `Attached: ${uploaded.name}` : ''),
+        uploaded?.name ?? null,
+        uploaded?.storedAs ?? null,
+        uploaded?.mime ?? null,
+      ],
+    );
+    await audit({ userId: ctx.me.id, tenantId, entity: 'points', entityId: saved.id, action: 'Earn submitted', toStatus: 'Pending' });
+    ctx.status = 201;
+    return saved;
+  } catch (err) {
+    if (uploaded) removeStored(uploaded.storedAs);
+    throw err;
+  }
+});
+
+programmeRoutes.get('/rewards/entries/:id/proof', auth, async (ctx) => {
+  const tenantId = ownTenantId(ctx.me);
+  const e = await db.maybe(
+    `SELECT e.partner_id, e.proof_file_name, e.proof_stored_as, e.proof_mime
+       FROM points_entries e JOIN partners p ON p.id = e.partner_id
+      WHERE e.id = $1 AND p.tenant_id = $2`,
+    [ctx.param('id'), tenantId],
+  );
+  if (!e || !e.proofStoredAs || !e.proofFileName) throw notFound('Proof file not found.');
+  assertPartnerAccess(ctx.me, e.partnerId);
+  sendDownload(ctx.res, await fs.promises.readFile(filePath(e.proofStoredAs)), e.proofFileName, e.proofMime || 'application/octet-stream');
+  ctx.sent = true;
 });
 
 programmeRoutes.post('/rewards/:id/redeem', auth, role('PARTNER'), async (ctx) => {
@@ -286,7 +350,7 @@ programmeRoutes.post('/rewards/:id/redeem', auth, role('PARTNER'), async (ctx) =
 });
 
 programmeRoutes.post('/rewards/entries/:id/decision', auth, role('REVIEWER'), async (ctx) => {
-  const { decision, note } = Decision.parse(await ctx.json());
+  const { decision, note, scheduledDate, meetingLink } = BenefitDecision.parse(await ctx.json());
   const tenantId = ownTenantId(ctx.me);
   const e = await db.maybe(
     `SELECT e.* FROM points_entries e JOIN partners p ON p.id = e.partner_id WHERE e.id = $1 AND p.tenant_id = $2`,
@@ -296,7 +360,57 @@ programmeRoutes.post('/rewards/entries/:id/decision', auth, role('REVIEWER'), as
   if (e.status !== 'Pending') throw conflict('Only pending entries can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');
   if (decision === 'Approved' && e.kind === 'redeem' && (await pointsFor(e.partnerId)).balance + e.points < 0) throw conflict('The partner no longer has enough points.');
-  await db.run('UPDATE points_entries SET status=$1, decision_note=$2 WHERE id=$3', [decision, note || null, e.id]);
-  await audit({ userId: ctx.me.id, entity: 'points', entityId: e.id, action: `Decision: ${decision}`, fromStatus: 'Pending', toStatus: decision, note });
+
+  const isScheduledRedeem = decision === 'Approved' && e.kind === 'redeem' && (scheduledDate || meetingLink);
+  const nextStatus = isScheduledRedeem ? 'Scheduled' : decision;
+  await db.run(
+    `UPDATE points_entries SET status=$1, decision_note=$2, scheduled_date=$3, meeting_link=$4 WHERE id=$5`,
+    [
+      nextStatus,
+      note || null,
+      decision === 'Approved' && e.kind === 'redeem' ? scheduledDate || null : null,
+      decision === 'Approved' && e.kind === 'redeem' ? meetingLink || null : null,
+      e.id,
+    ],
+  );
+  await audit({ userId: ctx.me.id, tenantId, entity: 'points', entityId: e.id, action: `Decision: ${nextStatus}`, fromStatus: 'Pending', toStatus: nextStatus, note });
+  return { ok: true };
+});
+
+programmeRoutes.post('/rewards/entries/:id/progress', auth, role('REVIEWER'), async (ctx) => {
+  const b = BenefitProgress.parse(await ctx.json());
+  const tenantId = ownTenantId(ctx.me);
+  const e = await db.maybe(
+    `SELECT e.* FROM points_entries e JOIN partners p ON p.id = e.partner_id WHERE e.id = $1 AND p.tenant_id = $2`,
+    [ctx.param('id'), tenantId],
+  );
+  if (!e) throw notFound();
+  if (e.kind !== 'redeem') throw badRequest('Only reward redemptions can be scheduled or completed.');
+  if (!['Approved', 'Scheduled'].includes(e.status)) throw conflict('Only approved or scheduled redemptions can be updated.');
+
+  const scheduledDate = b.scheduledDate || e.scheduledDate || null;
+  const meetingLink = b.meetingLink || e.meetingLink || null;
+  const decisionNote = b.note || e.decisionNote || null;
+
+  await db.run(
+    `UPDATE points_entries
+        SET status = $1,
+            scheduled_date = $2,
+            meeting_link = $3,
+            decision_note = $4,
+            completed_at = CASE WHEN $1 = 'Completed' THEN now() ELSE completed_at END
+      WHERE id = $5`,
+    [b.status, scheduledDate, meetingLink, decisionNote, e.id],
+  );
+  await audit({
+    userId: ctx.me.id,
+    tenantId,
+    entity: 'points',
+    entityId: e.id,
+    action: b.status === 'Completed' ? 'Reward completed' : 'Reward scheduled',
+    fromStatus: e.status,
+    toStatus: b.status,
+    note: b.note || scheduledDate || null,
+  });
   return { ok: true };
 });

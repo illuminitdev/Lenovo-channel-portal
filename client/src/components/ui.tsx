@@ -10,7 +10,7 @@ export function Badge({ children }: { children: string }) {
   const t = children;
   const tone = /Rejected|Suspended/i.test(t)
     ? 'red'
-    : /Approved|Complete|Ready|Recorded|Paid|Attached|Active|reported/i.test(t)
+    : /Approved|Complete|Ready|Recorded|Paid|Attached|Active|In use|reported/i.test(t)
       ? 'green'
       : /Submitted|Scheduled|review|progress|Started/i.test(t)
         ? 'blue'

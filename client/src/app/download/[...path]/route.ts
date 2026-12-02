@@ -5,7 +5,13 @@ import { ApiError, apiRaw } from '@/lib/api';
  * The browser asks this route; it fetches from the backend with the session token
  * and streams the file back, so the token never leaves the server.
  */
-const ALLOWED = [/^campaigns\/\d+\/files\/\d+$/, /^campaigns\/\d+\/export$/, /^reports\/export\.csv$/, /^kits\/[a-z0-9-]+\/export$/];
+const ALLOWED = [
+  /^campaigns\/\d+\/files\/\d+$/,
+  /^campaigns\/\d+\/export$/,
+  /^reports\/export\.csv$/,
+  /^kits\/[a-z0-9-]+\/export$/,
+  /^rewards\/entries\/\d+\/proof$/,
+];
 
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const path = (await params).path.join('/');

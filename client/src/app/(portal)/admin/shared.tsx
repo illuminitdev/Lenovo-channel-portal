@@ -82,6 +82,25 @@ export interface AdminPartner {
   }[];
 }
 
+export interface AdminKit {
+  id: number;
+  slug: string;
+  code: string;
+  title: string;
+  type: string;
+  description: string;
+  audience: string;
+  channel: string;
+  prepTime: string;
+  market: string;
+  version: string;
+  expiry: string;
+  assets: { name: string; detail: string; customisable: boolean }[];
+  archived?: boolean;
+  fundingCount?: number;
+  customisationCount?: number;
+}
+
 export const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
@@ -323,6 +342,77 @@ export function QuickAddReviewerForm({ action }: { action: Action; workspaces?: 
       <div className="actions">
         <Submit>Create reviewer →</Submit>
         <DialogCancel />
+      </div>
+    </ActionForm>
+  );
+}
+
+const DEFAULT_KIT_ASSETS = [
+  'Campaign brief and execution checklist | Approved master content',
+  'Co-branded one-pager | Editable partner details · PDF | customisable',
+  'Email invitation and follow-up copy | Approved master content',
+  'Social visuals and copy | Approved master content',
+].join('\n');
+
+export function KitForm({ action, kit, inModal }: { action: Action; kit?: AdminKit; inModal?: boolean }) {
+  const assetsDefault = kit
+    ? kit.assets.map((a) => `${a.name} | ${a.detail}${a.customisable ? ' | customisable' : ''}`).join('\n')
+    : DEFAULT_KIT_ASSETS;
+
+  return (
+    <ActionForm action={action}>
+      <div className="fields">
+        <div className="field">
+          <label htmlFor="k-title">Kit title</label>
+          <input id="k-title" name="title" required maxLength={100} placeholder="e.g. ThinkEdge AI" defaultValue={kit?.title} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-type">Solution / category</label>
+          <input id="k-type" name="type" required maxLength={60} placeholder="e.g. Business PCs" defaultValue={kit?.type} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-audience">Audience</label>
+          <input id="k-audience" name="audience" required maxLength={120} defaultValue={kit?.audience ?? 'Business & IT leaders'} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-channel">Channel</label>
+          <input id="k-channel" name="channel" required maxLength={120} defaultValue={kit?.channel ?? 'Webinar + email'} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-prep">Estimated preparation</label>
+          <input id="k-prep" name="prepTime" required maxLength={60} defaultValue={kit?.prepTime ?? '2–3 weeks'} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-market">Market / language</label>
+          <input id="k-market" name="market" required maxLength={80} defaultValue={kit?.market ?? 'UK / English'} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-version">Version</label>
+          <input id="k-version" name="version" required maxLength={20} defaultValue={kit?.version ?? '1.0'} />
+        </div>
+        <div className="field">
+          <label htmlFor="k-expiry">Valid until</label>
+          <input id="k-expiry" name="expiry" required maxLength={60} defaultValue={kit?.expiry ?? '31 December 2026'} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="k-desc">Description</label>
+        <textarea id="k-desc" name="description" required maxLength={500} placeholder="Short overview of what this campaign kit covers." defaultValue={kit?.description} />
+      </div>
+      <div className="field">
+        <label htmlFor="k-assets">Kit assets (one per line: Name | Detail | customisable)</label>
+        <textarea id="k-assets" name="assetsText" required rows={5} defaultValue={assetsDefault} />
+        <small className="muted">Add &quot;| customisable&quot; at the end of any line partners can edit.</small>
+      </div>
+      <div className="actions">
+        <Submit>{kit ? 'Save changes' : 'Create kit'} →</Submit>
+        {inModal ? (
+          <DialogCancel />
+        ) : (
+          <Link className="btn secondary" href="/admin/library">
+            Cancel
+          </Link>
+        )}
       </div>
     </ActionForm>
   );
