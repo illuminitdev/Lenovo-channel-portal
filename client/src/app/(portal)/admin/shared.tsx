@@ -5,6 +5,44 @@ import { ActionForm, Submit } from '@/components/forms';
 import { DialogCancel } from '@/components/Modal';
 import { RoleFields } from './RoleFields';
 
+export interface AdminWorkspace {
+  id: number;
+  name: string;
+  slug: string;
+  status: 'Active' | 'Suspended';
+  createdAt: string;
+  partnerCount?: number;
+  reviewerCount?: number;
+  userCount?: number;
+  fundingCount?: number;
+  partners?: AdminPartner[];
+  users?: {
+    id: number;
+    name: string;
+    email: string;
+    role: Role;
+    active: boolean;
+    partnerName: string | null;
+    lastLoginAt: string | null;
+    createdAt: string;
+  }[];
+}
+
+export interface AccessRequest {
+  id: number;
+  name: string;
+  email: string;
+  requestedRole: 'PARTNER' | 'REVIEWER';
+  companyName: string | null;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  decisionNote: string | null;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  tenantId: number | null;
+  tenantName: string | null;
+  createdAt: string;
+}
+
 export interface AdminUser {
   id: number;
   name: string;
@@ -12,12 +50,15 @@ export interface AdminUser {
   role: Role;
   active: boolean;
   partner: { id: number; name: string; code: string } | null;
+  tenant: { id: number; name: string } | null;
   lastLoginAt: string | null;
   createdAt: string;
 }
 
 export interface AdminPartner {
   id: number;
+  tenantId: number;
+  tenantName?: string;
   code: string;
   name: string;
   contact: string;
@@ -44,25 +85,55 @@ export interface AdminPartner {
 export const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Tenant admin',
-  PLATFORM_ADMIN: 'Platform admin',
+  ADMIN: 'Lenovo admin',
 };
 
 type Action = (prev: FormState, fd: FormData) => Promise<FormState>;
+
+export function WorkspaceForm({ action, workspace, inModal }: { action: Action; workspace?: AdminWorkspace; inModal?: boolean }) {
+  return (
+    <ActionForm action={action}>
+      <div className="fields">
+        <div className="field">
+          <label htmlFor="w-name">Workspace name</label>
+          <input id="w-name" name="name" required maxLength={80} placeholder="e.g. Acme Ltd" defaultValue={workspace?.name} />
+        </div>
+        <div className="field">
+          <label htmlFor="w-status">Status</label>
+          <select id="w-status" name="status" defaultValue={workspace?.status ?? 'Active'}>
+            <option value="Active">Active</option>
+            <option value="Suspended">Suspended</option>
+          </select>
+        </div>
+      </div>
+      <div className="actions">
+        <Submit>{workspace ? 'Save changes' : 'Create workspace'} →</Submit>
+        {inModal ? (
+          <DialogCancel />
+        ) : (
+          <Link className="btn secondary" href="/admin/workspaces">
+            Cancel
+          </Link>
+        )}
+      </div>
+    </ActionForm>
+  );
+}
 
 /** Create or edit a user account. */
 export function UserForm({
   action,
   user,
   partners,
+  workspaces,
   isSelf,
   inModal,
 }: {
   action: Action;
   user?: AdminUser;
   partners: AdminPartner[];
+  workspaces: { id: number; name: string }[];
   isSelf?: boolean;
-  /** Rendered inside a floating window: Cancel closes it instead of navigating. */
   inModal?: boolean;
 }) {
   return (
@@ -78,8 +149,10 @@ export function UserForm({
         </div>
         <RoleFields
           defaultRole={user?.role ?? 'PARTNER'}
+          defaultTenantId={user?.tenant?.id ?? workspaces[0]?.id ?? null}
           defaultPartnerId={user?.partner?.id ?? null}
-          partners={partners.map((p) => ({ id: p.id, name: p.name, code: p.code }))}
+          workspaces={workspaces}
+          partners={partners.map((p) => ({ id: p.id, name: p.name, code: p.code, tenantId: p.tenantId }))}
           lockedAdmin={isSelf}
         />
       </div>
@@ -96,7 +169,7 @@ export function UserForm({
         </label>
       )}
       <p className="muted small">
-        Partner marketers see only their own organisation’s data. Reviewers audit and approve funding, assets, claims and partner requests.
+        Partner marketers see only their own organisation’s data. Reviewers audit and approve funding, assets, claims and partner requests in their workspace.
       </p>
       <div className="actions">
         <Submit>{user ? 'Save changes' : 'Create user'} →</Submit>
@@ -115,9 +188,20 @@ export function UserForm({
 const FOCUSES = ['ThinkPad workplace', 'ThinkSystem infrastructure', 'ThinkStation creators'];
 
 /** Create or edit a partner organisation. */
-export function PartnerForm({ action, partner, inModal }: { action: Action; partner?: AdminPartner; inModal?: boolean }) {
+export function PartnerForm({
+  action,
+  partner,
+  workspaces: _workspaces,
+  inModal,
+}: {
+  action: Action;
+  partner?: AdminPartner;
+  workspaces?: { id: number; name: string }[];
+  inModal?: boolean;
+}) {
   return (
     <ActionForm action={action}>
+      {partner && <input type="hidden" name="tenantId" value={partner.tenantId} />}
       <div className="fields">
         <div className="field">
           <label htmlFor="o-name">Organisation name</label>
@@ -187,10 +271,11 @@ export function PartnerForm({ action, partner, inModal }: { action: Action; part
 }
 
 /** Quick form to add a marketer directly to a specific partner organisation. */
-export function QuickAddPartnerUserForm({ partnerId, action }: { partnerId: number; action: Action }) {
+export function QuickAddPartnerUserForm({ partnerId, tenantId, action }: { partnerId: number; tenantId: number; action: Action }) {
   return (
     <ActionForm action={action}>
       <input type="hidden" name="role" value="PARTNER" />
+      <input type="hidden" name="tenantId" value={tenantId} />
       <input type="hidden" name="partnerId" value={partnerId} />
       <div className="fields">
         <div className="field">
@@ -216,7 +301,7 @@ export function QuickAddPartnerUserForm({ partnerId, action }: { partnerId: numb
 }
 
 /** Quick form to add an internal programme reviewer. */
-export function QuickAddReviewerForm({ action }: { action: Action }) {
+export function QuickAddReviewerForm({ action }: { action: Action; workspaces?: { id: number; name: string }[] }) {
   return (
     <ActionForm action={action}>
       <input type="hidden" name="role" value="REVIEWER" />

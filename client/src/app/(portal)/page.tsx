@@ -15,7 +15,6 @@ type Props = { searchParams: Promise<{ quarter?: string }> };
 
 export default async function OverviewPage({ searchParams }: Props) {
   const user = await requireUser();
-  if (user.role === 'PLATFORM_ADMIN') redirect('/platform');
   if (user.role === 'ADMIN') redirect('/admin');
   const quarter = (await searchParams).quarter ?? 'all';
   const listPath = `/funding?quarter=${encodeURIComponent(quarter)}`;

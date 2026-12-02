@@ -10,21 +10,19 @@ import { NotificationBell } from '@/components/NotificationBell';
 const ROLE_LABEL = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Tenant admin',
-  PLATFORM_ADMIN: 'Platform admin',
+  ADMIN: 'Lenovo admin',
 } as const;
 
 /** Shell for every signed-in page: top bar with logo and bell, sidebar with navigation and sign-out. */
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
   const isAdmin = user.role === 'ADMIN';
-  const isPlatformAdmin = user.role === 'PLATFORM_ADMIN';
   let queueCount = 0;
   if (user.role === 'REVIEWER') {
     // One small count query instead of loading the whole review queue on every page.
     queueCount = (await apiGet<{ count: number }>('/reviews/count')).count;
-  } else if (isPlatformAdmin) {
-    queueCount = (await apiGet<{ count: number }>('/platform/requests/count')).count;
+  } else if (isAdmin) {
+    queueCount = (await apiGet<{ count: number }>('/admin/requests/count')).count;
   }
 
   return (
@@ -46,7 +44,7 @@ export default async function PortalLayout({ children }: { children: React.React
             <strong>
               {user.partner?.name ??
                 user.tenant?.name ??
-                (isPlatformAdmin ? 'Platform administration' : isAdmin ? 'Tenant administration' : `${brand.name} programme team`)}
+                (isAdmin ? 'Lenovo administration' : `${brand.name} programme team`)}
             </strong>
             <small>{brand.market}</small>
           </div>

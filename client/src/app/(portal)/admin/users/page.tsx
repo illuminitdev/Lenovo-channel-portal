@@ -6,7 +6,7 @@ import { Badge, FilterBar, Flash, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { createPartner, createUser } from '@/lib/actions';
-import { PartnerForm, ROLE_LABELS, UserForm, type AdminPartner, type AdminUser } from '../shared';
+import { PartnerForm, ROLE_LABELS, UserForm, type AdminPartner, type AdminUser, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Users' };
 
@@ -40,21 +40,25 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
 }
 
 async function UsersTab({ meId, q, params }: { meId: number; q: string; params: Params }) {
-  const [all, partners] = await Promise.all([apiGet<AdminUser[]>('/admin/users'), apiGet<AdminPartner[]>('/admin/partners')]);
+  const [all, partners, workspaces] = await Promise.all([
+    apiGet<AdminUser[]>('/admin/users'),
+    apiGet<AdminPartner[]>('/admin/partners'),
+    apiGet<AdminWorkspace[]>('/admin/workspaces'),
+  ]);
   const role = params.role ?? '';
   const status = params.status ?? '';
   // Your own admin account is shown under Profile, not in this list.
   const rows = all.filter(
     (u) =>
       u.id !== meId &&
-      `${u.name} ${u.email} ${u.partner?.name ?? ''}`.toLowerCase().includes(q) &&
+      `${u.name} ${u.email} ${u.partner?.name ?? ''} ${u.tenant?.name ?? ''}`.toLowerCase().includes(q) &&
       (!role || u.role === role) &&
       (!status || (status === 'active' ? u.active : !u.active)),
   );
   return (
     <>
       <FilterBar action="/admin/users">
-        <input name="q" aria-label="Search users" placeholder="Search name, email or organisation" defaultValue={params.q ?? ''} />
+        <input name="q" aria-label="Search users" placeholder="Search name, email, workspace or organisation" defaultValue={params.q ?? ''} />
         <AutoSubmitSelect
           name="role"
           label="Role"
@@ -77,7 +81,7 @@ async function UsersTab({ meId, q, params }: { meId: number; q: string; params: 
           ]}
         />
         <ModalTrigger label="＋ Add user" title="Add a user" sub="Create a partner marketer or programme reviewer account with a temporary password.">
-          <UserForm action={createUser} partners={partners} inModal />
+          <UserForm action={createUser} partners={partners} workspaces={workspaces} inModal />
         </ModalTrigger>
       </FilterBar>
       <section className="panel flush">
@@ -129,8 +133,8 @@ async function UsersTab({ meId, q, params }: { meId: number; q: string; params: 
 }
 
 async function PartnersTab({ q, params }: { q: string; params: Params }) {
-  const all = await apiGet<AdminPartner[]>('/admin/partners');
-  const rows = all.filter((p) => `${p.name} ${p.code} ${p.focus}`.toLowerCase().includes(q));
+  const [all, workspaces] = await Promise.all([apiGet<AdminPartner[]>('/admin/partners'), apiGet<AdminWorkspace[]>('/admin/workspaces')]);
+  const rows = all.filter((p) => `${p.name} ${p.code} ${p.focus} ${p.tenantName ?? ''}`.toLowerCase().includes(q));
   return (
     <>
       <FilterBar action="/admin/users">
@@ -141,7 +145,7 @@ async function PartnersTab({ q, params }: { q: string; params: Params }) {
           title="Add a partner organisation"
           sub="New organisations get the default annual budget from Settings unless you set one."
         >
-          <PartnerForm action={createPartner} inModal />
+          <PartnerForm action={createPartner} workspaces={workspaces} inModal />
         </ModalTrigger>
       </FilterBar>
       <section className="panel flush">

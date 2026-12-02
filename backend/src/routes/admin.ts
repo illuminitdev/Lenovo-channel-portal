@@ -1,83 +1,105 @@
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { db } from '../db';
-import { auth, forgetUser, ownTenantId, role } from '../auth';
+import { auth, forgetUser, role } from '../auth';
 import { badRequest, conflict, notFound } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
 import { round2 } from '../services/rules';
 import { DEFAULT_SETTINGS, saveSettings, settings } from '../services/settings';
 
-/** Platform administration: users, partner organisations and programme settings. */
+/** Unified administration: workspaces, access requests, users, partner organisations and per-workspace settings. */
 export const adminRoutes = new Router();
 const admin = [auth, role('ADMIN')] as const;
 
 const ROLES = ['PARTNER', 'REVIEWER', 'ADMIN'] as const;
 const password = z.string().min(8, 'Password must be at least 8 characters.').max(200);
 
-const activeAdmins = async (excludeId: number, tenantId: number) =>
-  (await db.one(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'ADMIN' AND active AND tenant_id = $2 AND id <> $1`, [excludeId, tenantId])).n as number;
+const activeAdmins = async (excludeId: number) =>
+  (await db.one(`SELECT COUNT(*)::int AS n FROM users WHERE role = 'ADMIN' AND active AND id <> $1`, [excludeId])).n as number;
 
-/** Partner users must belong to an organisation in the same tenant; staff users must not. */
-async function partnerLink(roleName: string, partnerId: number | null | undefined, tenantId: number) {
-  if (roleName !== 'PARTNER') return null;
+function slugify(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'workspace'
+  );
+}
+
+async function uniqueSlug(baseName: string) {
+  const base = slugify(baseName);
+  let candidate = base;
+  let n = 2;
+  while (await db.maybe('SELECT id FROM tenants WHERE slug = $1', [candidate])) {
+    candidate = `${base}-${n++}`;
+  }
+  return candidate;
+}
+
+async function defaultTenantId() {
+  return (await db.one<{ id: number }>('SELECT id FROM tenants ORDER BY id LIMIT 1')).id;
+}
+
+/** Partner users must belong to an organisation; reviewers belong to the portal; admins have no tenant restriction. */
+async function resolveLinks(roleName: string, partnerId: number | null | undefined) {
+  if (roleName === 'ADMIN') return { tenantId: null, partnerId: null };
+  const tenantId = await defaultTenantId();
+  if (roleName === 'REVIEWER') return { tenantId, partnerId: null };
   if (!partnerId) throw badRequest('Choose the partner organisation for this user.');
-  if (!(await db.maybe('SELECT id FROM partners WHERE id = $1 AND tenant_id = $2', [partnerId, tenantId]))) {
+  if (!(await db.maybe('SELECT id FROM partners WHERE id = $1', [partnerId]))) {
     throw badRequest('Unknown partner organisation.');
   }
-  return partnerId;
+  return { tenantId, partnerId };
 }
 
 // ---------- Overview ----------
 
 adminRoutes.get('/overview', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const page = Math.max(1, Number(ctx.query.get('page')) || 1);
   const limit = 10;
   const offset = (page - 1) * limit;
 
-  const [users, partners, funding, claims, recent, totalRecent] = await Promise.all([
+  const [workspaces, pendingRequests, users, partners, funding, claims, recent, totalRecent] = await Promise.all([
+    db.one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'Active')::int AS active FROM tenants`),
+    db.one(`SELECT COUNT(*)::int AS n FROM tenant_access_requests WHERE status = 'Pending'`),
     db.one(
       `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE active)::int AS active, COUNT(*) FILTER (WHERE NOT active)::int AS inactive,
               COUNT(*) FILTER (WHERE role = 'PARTNER')::int AS partner, COUNT(*) FILTER (WHERE role = 'REVIEWER')::int AS reviewer,
               COUNT(*) FILTER (WHERE role = 'ADMIN')::int AS admin,
               COUNT(*) FILTER (WHERE last_login_at > now() - interval '7 days')::int AS active_this_week
-         FROM users WHERE tenant_id = $1`,
-      [tenantId],
+         FROM users`,
     ),
-    db.one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'Active')::int AS active FROM partners WHERE tenant_id = $1`, [tenantId]),
+    db.one(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'Active')::int AS active FROM partners`),
     db.one(
-      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE f.status = 'Submitted')::int AS submitted,
-              COALESCE(SUM(f.amount) FILTER (WHERE f.status = 'Approved'), 0) AS approved_amount
-         FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE p.tenant_id = $1`,
-      [tenantId],
+      `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'Submitted')::int AS submitted,
+              COALESCE(SUM(amount) FILTER (WHERE status = 'Approved'), 0) AS approved_amount
+         FROM funding_requests`,
     ),
     db.one(
-      `SELECT COUNT(*) FILTER (WHERE cl.status = 'Submitted')::int AS submitted,
-              COALESCE(SUM(cl.amount) FILTER (WHERE cl.status = 'Approved'), 0) AS approved_amount,
-              COALESCE(SUM(cl.amount) FILTER (WHERE cl.paid_at IS NOT NULL), 0) AS paid_amount
-         FROM claims cl
-         JOIN campaigns c ON c.id = cl.campaign_id
-         JOIN funding_requests f ON f.id = c.funding_id
-         JOIN partners p ON p.id = f.partner_id
-        WHERE p.tenant_id = $1`,
-      [tenantId],
+      `SELECT COUNT(*) FILTER (WHERE status = 'Submitted')::int AS submitted,
+              COALESCE(SUM(amount) FILTER (WHERE status = 'Approved'), 0) AS approved_amount,
+              COALESCE(SUM(amount) FILTER (WHERE paid_at IS NOT NULL), 0) AS paid_amount
+         FROM claims`,
     ),
     db.many(
       `SELECT a.id, a.entity, a.action, a.note, a.created_at,
-              CASE
-                WHEN u.role = 'PLATFORM_ADMIN' THEN 'Administration'
-                ELSE COALESCE(u.name, CASE WHEN a.user_id IS NULL THEN 'System' ELSE 'Deleted user' END)
-              END AS by
-         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
-        WHERE a.tenant_id = $1
-        ORDER BY a.created_at DESC, a.id DESC LIMIT $2 OFFSET $3`,
-      [tenantId, limit, offset],
+              t.name AS tenant_name,
+              COALESCE(u.name, CASE WHEN a.user_id IS NULL THEN 'System' ELSE 'Deleted user' END) AS by
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN tenants t ON t.id = a.tenant_id
+        ORDER BY a.created_at DESC, a.id DESC LIMIT $1 OFFSET $2`,
+      [limit, offset],
     ),
-    db.one(`SELECT COUNT(*)::int AS n FROM audit_log WHERE tenant_id = $1`, [tenantId]),
+    db.one(`SELECT COUNT(*)::int AS n FROM audit_log`),
   ]);
+
   const total = totalRecent.n as number;
   return {
+    workspaces: { total: workspaces.total, active: workspaces.active, suspended: workspaces.total - workspaces.active },
+    pendingRequests: pendingRequests.n as number,
     users: {
       total: users.total,
       active: users.active,
@@ -98,11 +120,214 @@ adminRoutes.get('/overview', ...admin, async (ctx) => {
   };
 });
 
+// ---------- Workspaces ----------
+
+adminRoutes.get('/workspaces', ...admin, () =>
+  db.many(
+    `SELECT t.*,
+            (SELECT COUNT(*) FROM partners p WHERE p.tenant_id = t.id)::int AS partner_count,
+            (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.role = 'REVIEWER')::int AS reviewer_count,
+            (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id)::int AS user_count
+       FROM tenants t ORDER BY t.name`,
+  ),
+);
+
+adminRoutes.get('/workspaces/:id', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const ws = await db.maybe('SELECT * FROM tenants WHERE id = $1', [id]);
+  if (!ws) throw notFound('Workspace not found.');
+  const [partners, users, funding] = await Promise.all([
+    db.many(
+      `SELECT p.*, (SELECT COUNT(*) FROM users u WHERE u.partner_id = p.id)::int AS user_count
+         FROM partners p WHERE p.tenant_id = $1 ORDER BY p.code`,
+      [id],
+    ),
+    db.many(
+      `SELECT u.id, u.name, u.email, u.role, u.active, u.last_login_at, u.created_at, p.name AS partner_name
+         FROM users u LEFT JOIN partners p ON p.id = u.partner_id
+        WHERE u.tenant_id = $1 ORDER BY u.role, u.name`,
+      [id],
+    ),
+    db.one(
+      `SELECT COUNT(*)::int AS n FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE p.tenant_id = $1`,
+      [id],
+    ),
+  ]);
+  return { ...ws, fundingCount: funding.n, partners, users };
+});
+
+const WorkspaceBody = z.object({
+  name: z.string().trim().min(1, 'Workspace name is required.').max(80),
+  status: z.enum(['Active', 'Suspended']).default('Active'),
+});
+
+adminRoutes.post('/workspaces', ...admin, async (ctx) => {
+  const b = WorkspaceBody.parse(await ctx.json());
+  if (await db.maybe('SELECT id FROM tenants WHERE lower(name) = lower($1)', [b.name])) {
+    throw conflict('A workspace with this name already exists.');
+  }
+  const slug = await uniqueSlug(b.name);
+  const ws = await db.one('INSERT INTO tenants (name, slug, status) VALUES ($1, $2, $3) RETURNING *', [b.name, slug, b.status]);
+  await audit({ userId: ctx.me.id, tenantId: ws.id, entity: 'tenant', entityId: ws.id, action: 'Workspace created', note: b.name });
+  ctx.status = 201;
+  return ws;
+});
+
+adminRoutes.put('/workspaces/:id', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const existing = await db.maybe('SELECT id, status FROM tenants WHERE id = $1', [id]);
+  if (!existing) throw notFound('Workspace not found.');
+  const b = WorkspaceBody.parse(await ctx.json());
+  const clash = await db.maybe('SELECT id FROM tenants WHERE lower(name) = lower($1) AND id <> $2', [b.name, id]);
+  if (clash) throw conflict('A workspace with this name already exists.');
+
+  await db.run('UPDATE tenants SET name = $1, status = $2 WHERE id = $3', [b.name, b.status, id]);
+  const wsUsers = await db.many<{ id: number }>('SELECT id FROM users WHERE tenant_id = $1', [id]);
+  for (const u of wsUsers) forgetUser(u.id);
+
+  await audit({
+    userId: ctx.me.id,
+    tenantId: id,
+    entity: 'tenant',
+    entityId: id,
+    action: existing.status !== b.status ? `Workspace ${b.status.toLowerCase()}` : 'Workspace updated',
+    note: b.name,
+  });
+  return { ok: true };
+});
+
+// ---------- Access requests ----------
+
+adminRoutes.get('/requests/count', ...admin, async () => {
+  const row = await db.one(`SELECT COUNT(*)::int AS count FROM tenant_access_requests WHERE status = 'Pending'`);
+  return { count: row.count as number };
+});
+
+adminRoutes.get('/requests', ...admin, () =>
+  db.many(
+    `SELECT r.id, r.name, r.email, r.requested_role, r.company_name, r.status, r.decision_note, r.decided_at,
+            r.tenant_id, r.created_at, u.name AS decided_by_name, t.name AS tenant_name
+       FROM tenant_access_requests r
+       LEFT JOIN users u ON u.id = r.decided_by
+       LEFT JOIN tenants t ON t.id = r.tenant_id
+      ORDER BY CASE WHEN r.status = 'Pending' THEN 0 ELSE 1 END, r.created_at DESC, r.id DESC`,
+  ),
+);
+
+const RequestDecision = z.object({
+  decision: z.enum(['Approved', 'Rejected']),
+  note: z.string().trim().max(500).default(''),
+});
+
+adminRoutes.post('/requests/:id/decision', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const req = await db.maybe('SELECT * FROM tenant_access_requests WHERE id = $1', [id]);
+  if (!req) throw notFound('Access request not found.');
+  if (req.status !== 'Pending') throw conflict('Only pending requests can be decided.');
+
+  const { decision, note } = RequestDecision.parse(await ctx.json());
+  if (decision === 'Rejected' && !note) throw badRequest('Provide a reason for rejecting this request.');
+
+  if (decision === 'Approved') {
+    if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [req.email])) {
+      throw conflict('A user with this email already exists.');
+    }
+    const tenantId = req.tenantId as number;
+    const tenant = await db.maybe('SELECT id, name FROM tenants WHERE id = $1', [tenantId]);
+    if (!tenant) throw badRequest('Target workspace no longer exists.');
+
+    await db.tx(async (tx) => {
+      let partnerId: number | null = null;
+      if (req.requestedRole === 'PARTNER') {
+        const companyName = (req.companyName || `${req.name}'s organisation`).trim();
+        const existingPartner = await tx.maybe(
+          'SELECT id FROM partners WHERE tenant_id = $1 AND lower(name) = lower($2)',
+          [tenantId, companyName],
+        );
+        if (existingPartner) {
+          partnerId = existingPartner.id as number;
+        } else {
+          const next = (
+            await tx.one(`SELECT COALESCE(MAX(CAST(SPLIT_PART(code, '-', 2) AS INTEGER)), 0) + 1 AS n FROM partners WHERE tenant_id = $1`, [
+              tenantId,
+            ])
+          ).n;
+          const createdPartner = await tx.one(
+            `INSERT INTO partners (tenant_id, code, name, contact, email, focus, segment, owner, status, annual_budget, goal)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+            [
+              tenantId,
+              `BP-${String(next).padStart(3, '0')}`,
+              companyName,
+              req.name,
+              req.email.toLowerCase(),
+              'ThinkPad workplace',
+              'Growth',
+              ctx.me.name,
+              'Active',
+              settings(tenantId).defaultAnnualBudget,
+              'Run one joint campaign and complete team enablement this quarter.',
+            ],
+          );
+          partnerId = createdPartner.id as number;
+        }
+      }
+
+      await tx.run(
+        `INSERT INTO users (email, password_hash, name, role, partner_id, tenant_id, active)
+         VALUES ($1, $2, $3, $4, $5, $6, true)`,
+        [req.email.toLowerCase(), req.passwordHash, req.name, req.requestedRole, partnerId, tenantId],
+      );
+
+      await tx.run(
+        `UPDATE tenant_access_requests
+            SET status = 'Approved', decision_note = $1, decided_by = $2, decided_at = now()
+          WHERE id = $3`,
+        [note || null, ctx.me.id, req.id],
+      );
+    });
+
+    await audit({
+      userId: ctx.me.id,
+      tenantId,
+      entity: 'access_request',
+      entityId: req.id,
+      action: `Access approved (${req.requestedRole})`,
+      fromStatus: 'Pending',
+      toStatus: 'Approved',
+      note: `${req.companyName || tenant.name} · ${req.email}`,
+    });
+    return { ok: true };
+  }
+
+  await db.run(
+    `UPDATE tenant_access_requests
+        SET status = 'Rejected', decision_note = $1, decided_by = $2, decided_at = now()
+      WHERE id = $3`,
+    [note, ctx.me.id, req.id],
+  );
+  await audit({
+    userId: ctx.me.id,
+    tenantId: req.tenantId ?? null,
+    entity: 'access_request',
+    entityId: req.id,
+    action: `Access rejected (${req.requestedRole})`,
+    fromStatus: 'Pending',
+    toStatus: 'Rejected',
+    note: `${req.email} — ${note}`,
+  });
+  return { ok: true };
+});
+
 // ---------- Users ----------
 
 const USER_SELECT = `SELECT u.id, u.name, u.email, u.role, u.active, u.last_login_at, u.created_at,
-                            p.id AS partner_id, p.name AS partner_name, p.code AS partner_code
-                       FROM users u LEFT JOIN partners p ON p.id = u.partner_id`;
+                            p.id AS partner_id, p.name AS partner_name, p.code AS partner_code,
+                            t.id AS tenant_id, t.name AS tenant_name
+                       FROM users u
+                       LEFT JOIN partners p ON p.id = u.partner_id
+                       LEFT JOIN tenants t ON t.id = u.tenant_id`;
+
 const userOut = (u: Record<string, any>) => ({
   id: u.id,
   name: u.name,
@@ -110,18 +335,15 @@ const userOut = (u: Record<string, any>) => ({
   role: u.role,
   active: u.active,
   partner: u.partnerId ? { id: u.partnerId, name: u.partnerName, code: u.partnerCode } : null,
+  tenant: u.tenantId ? { id: u.tenantId, name: u.tenantName } : null,
   lastLoginAt: u.lastLoginAt,
   createdAt: u.createdAt,
 });
 
-adminRoutes.get('/users', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
-  return (await db.many(`${USER_SELECT} WHERE u.tenant_id = $1 ORDER BY u.role, u.name`, [tenantId])).map(userOut);
-});
+adminRoutes.get('/users', ...admin, async () => (await db.many(`${USER_SELECT} ORDER BY u.role, u.name`)).map(userOut));
 
 adminRoutes.get('/users/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
-  const u = await db.maybe(`${USER_SELECT} WHERE u.id = $1 AND u.tenant_id = $2`, [ctx.param('id'), tenantId]);
+  const u = await db.maybe(`${USER_SELECT} WHERE u.id = $1`, [ctx.param('id')]);
   if (!u) throw notFound('User not found.');
   return userOut(u);
 });
@@ -135,11 +357,12 @@ const NewUser = z.object({
 });
 
 adminRoutes.post('/users', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const b = NewUser.parse(await ctx.json());
-  if (b.role === 'ADMIN') throw badRequest('Tenant admins cannot create other admin accounts.');
-  if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [b.email])) throw conflict('A user with this email already exists.');
-  const partnerId = await partnerLink(b.role, b.partnerId, tenantId);
+  if (b.role === 'ADMIN') throw badRequest('Admins cannot create other admin accounts.');
+  if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [b.email])) {
+    throw conflict('A user with this email already exists.');
+  }
+  const { tenantId, partnerId } = await resolveLinks(b.role, b.partnerId);
   const user = await db.one('INSERT INTO users (name, email, role, partner_id, tenant_id, password_hash) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [
     b.name,
     b.email,
@@ -162,27 +385,26 @@ const EditUser = z.object({
 });
 
 adminRoutes.put('/users/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const id = ctx.param('id');
-  const existing = await db.maybe('SELECT id, role, active FROM users WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  const existing = await db.maybe('SELECT id, role, active FROM users WHERE id = $1', [id]);
   if (!existing) throw notFound('User not found.');
   const b = EditUser.parse(await ctx.json());
-  if (existing.role !== 'ADMIN' && b.role === 'ADMIN') throw badRequest('Tenant admins cannot promote users to admin.');
+  if (existing.role !== 'ADMIN' && b.role === 'ADMIN') throw badRequest('Cannot promote users to admin.');
   const clash = await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [b.email]);
   if (clash && clash.id !== id) throw conflict('A user with this email already exists.');
   if (id === ctx.me.id && (!b.active || b.role !== 'ADMIN')) throw badRequest('You cannot deactivate or demote your own account.');
-  if (existing.role === 'ADMIN' && (b.role !== 'ADMIN' || !b.active) && (await activeAdmins(id, tenantId)) === 0) {
-    throw badRequest('At least one active tenant admin is required.');
+  if (existing.role === 'ADMIN' && (b.role !== 'ADMIN' || !b.active) && (await activeAdmins(id)) === 0) {
+    throw badRequest('At least one active admin is required.');
   }
-  const partnerId = await partnerLink(b.role, b.partnerId, tenantId);
-  await db.run('UPDATE users SET name=$1, email=$2, role=$3, active=$4, partner_id=$5 WHERE id=$6 AND tenant_id=$7', [
+  const { tenantId, partnerId } = await resolveLinks(b.role, b.partnerId);
+  await db.run('UPDATE users SET name=$1, email=$2, role=$3, active=$4, partner_id=$5, tenant_id=$6 WHERE id=$7', [
     b.name,
     b.email,
     b.role,
     b.active,
     partnerId,
-    id,
     tenantId,
+    id,
   ]);
   forgetUser(id);
   await audit({
@@ -197,56 +419,55 @@ adminRoutes.put('/users/:id', ...admin, async (ctx) => {
 });
 
 adminRoutes.post('/users/:id/password', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const id = ctx.param('id');
-  const user = await db.maybe('SELECT email FROM users WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  const user = await db.maybe('SELECT email, tenant_id FROM users WHERE id = $1', [id]);
   if (!user) throw notFound('User not found.');
   const b = z.object({ password }).parse(await ctx.json());
-  await db.run('UPDATE users SET password_hash = $1 WHERE id = $2 AND tenant_id = $3', [await bcrypt.hash(b.password, 10), id, tenantId]);
-  await audit({ userId: ctx.me.id, tenantId, entity: 'user', entityId: id, action: 'Password reset', note: user.email });
+  await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(b.password, 10), id]);
+  await audit({ userId: ctx.me.id, tenantId: user.tenantId, entity: 'user', entityId: id, action: 'Password reset', note: user.email });
   return { ok: true };
 });
 
 adminRoutes.delete('/users/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const id = ctx.param('id');
-  const user = await db.maybe('SELECT email, role, active FROM users WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  const user = await db.maybe('SELECT email, role, active, tenant_id FROM users WHERE id = $1', [id]);
   if (!user) throw notFound('User not found.');
   if (id === ctx.me.id) throw badRequest('You cannot delete your own account.');
-  if (user.role === 'ADMIN' && user.active && (await activeAdmins(id, tenantId)) === 0) {
-    throw badRequest('At least one active tenant admin is required.');
+  if (user.role === 'ADMIN' && user.active && (await activeAdmins(id)) === 0) {
+    throw badRequest('At least one active admin is required.');
   }
-  await db.run('DELETE FROM users WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  await db.run('DELETE FROM users WHERE id = $1', [id]);
   forgetUser(id);
-  await audit({ userId: ctx.me.id, tenantId, entity: 'user', entityId: id, action: 'User deleted', note: user.email });
+  await audit({ userId: ctx.me.id, tenantId: user.tenantId, entity: 'user', entityId: id, action: 'User deleted', note: user.email });
   return { ok: true };
 });
 
 // ---------- Partner organisations ----------
 
-adminRoutes.get('/partners', ...admin, (ctx) =>
+adminRoutes.get('/partners', ...admin, () =>
   db.many(
-    `SELECT p.*, (SELECT COUNT(*) FROM users u WHERE u.partner_id = p.id)::int AS user_count,
+    `SELECT p.*, t.name AS tenant_name,
+            (SELECT COUNT(*) FROM users u WHERE u.partner_id = p.id)::int AS user_count,
             (SELECT COUNT(*) FROM funding_requests f WHERE f.partner_id = p.id)::int AS funding_count
-       FROM partners p WHERE p.tenant_id = $1 ORDER BY p.code`,
-    [ownTenantId(ctx.me)],
+       FROM partners p LEFT JOIN tenants t ON t.id = p.tenant_id
+      ORDER BY t.name, p.code`,
   ),
 );
 
 adminRoutes.get('/partners/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const p = await db.maybe(
-    `SELECT p.*, COUNT(DISTINCT f.id)::int AS funding_count
+    `SELECT p.*, t.name AS tenant_name, COUNT(DISTINCT f.id)::int AS funding_count
        FROM partners p
+       LEFT JOIN tenants t ON t.id = p.tenant_id
        LEFT JOIN funding_requests f ON f.partner_id = p.id
-      WHERE p.id = $1 AND p.tenant_id = $2
-      GROUP BY p.id`,
-    [ctx.param('id'), tenantId],
+      WHERE p.id = $1
+      GROUP BY p.id, t.name`,
+    [ctx.param('id')],
   );
   if (!p) throw notFound('Partner not found.');
   const users = await db.many(
-    'SELECT id, name, email, role, active, last_login_at, created_at FROM users WHERE partner_id = $1 AND tenant_id = $2 ORDER BY name',
-    [ctx.param('id'), tenantId],
+    'SELECT id, name, email, role, active, last_login_at, created_at FROM users WHERE partner_id = $1 ORDER BY name',
+    [ctx.param('id')],
   );
   return { ...p, users };
 });
@@ -263,8 +484,8 @@ const PartnerBody = z.object({
 });
 
 adminRoutes.post('/partners', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const b = PartnerBody.parse(await ctx.json());
+  const tenantId = await defaultTenantId();
   const next = (await db.one(`SELECT COALESCE(MAX(CAST(SPLIT_PART(code, '-', 2) AS INTEGER)), 0) + 1 AS n FROM partners WHERE tenant_id = $1`, [tenantId])).n;
   const p = await db.one(
     `INSERT INTO partners (tenant_id, code, name, contact, email, focus, segment, owner, status, annual_budget, goal)
@@ -289,23 +510,22 @@ adminRoutes.post('/partners', ...admin, async (ctx) => {
 });
 
 adminRoutes.put('/partners/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const id = ctx.param('id');
+  const existing = await db.maybe('SELECT tenant_id FROM partners WHERE id = $1', [id]);
+  if (!existing) throw notFound('Partner not found.');
   const b = PartnerBody.parse(await ctx.json());
-  const n = await db.run(
+  await db.run(
     `UPDATE partners SET name=$1, contact=$2, email=$3, focus=$4, segment=$5, owner=$6, status=$7, annual_budget=COALESCE($8, annual_budget)
-      WHERE id=$9 AND tenant_id=$10`,
-    [b.name, b.contact, b.email, b.focus, b.segment, b.owner, b.status, b.annualBudget ?? null, id, tenantId],
+      WHERE id=$9`,
+    [b.name, b.contact, b.email, b.focus, b.segment, b.owner, b.status, b.annualBudget ?? null, id],
   );
-  if (!n) throw notFound('Partner not found.');
-  await audit({ userId: ctx.me.id, tenantId, entity: 'partner', entityId: id, action: 'Partner updated', note: b.name });
+  await audit({ userId: ctx.me.id, tenantId: existing.tenantId, entity: 'partner', entityId: id, action: 'Partner updated', note: b.name });
   return { ok: true };
 });
 
 adminRoutes.delete('/partners/:id', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
   const id = ctx.param('id');
-  const partner = await db.maybe('SELECT name FROM partners WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  const partner = await db.maybe('SELECT name, tenant_id FROM partners WHERE id = $1', [id]);
   if (!partner) throw notFound('Partner not found.');
 
   const fundingCount = (await db.one('SELECT COUNT(*)::int AS n FROM funding_requests WHERE partner_id = $1', [id])).n as number;
@@ -317,17 +537,18 @@ adminRoutes.delete('/partners/:id', ...admin, async (ctx) => {
     await tx.run('DELETE FROM points_entries WHERE partner_id = $1', [id]);
     await tx.run('DELETE FROM benefit_requests WHERE partner_id = $1', [id]);
     await tx.run('DELETE FROM kit_customisations WHERE partner_id = $1', [id]);
-    await tx.run('DELETE FROM users WHERE partner_id = $1 AND tenant_id = $2', [id, tenantId]);
-    await tx.run('DELETE FROM partners WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+    await tx.run('DELETE FROM users WHERE partner_id = $1', [id]);
+    await tx.run('DELETE FROM partners WHERE id = $1', [id]);
   });
 
-  await audit({ userId: ctx.me.id, tenantId, entity: 'partner', entityId: id, action: 'Partner deleted', note: partner.name });
+  await audit({ userId: ctx.me.id, tenantId: partner.tenantId, entity: 'partner', entityId: id, action: 'Partner deleted', note: partner.name });
   return { ok: true };
 });
 
-// ---------- Settings ----------
+// ---------- Settings (global or per partner organisation) ----------
 
 const SettingsBody = z.object({
+  partnerId: z.number().int().min(0).default(0),
   programmeName: z.string().trim().min(1, 'Programme name is required.').max(80),
   contributionPercent: z.number().min(1, 'Contribution must be at least 1%.').max(100, 'Contribution cannot exceed 100%.'),
   maxRequestGbp: z.number().min(1).max(10_000_000),
@@ -336,11 +557,30 @@ const SettingsBody = z.object({
   pointsPerApprovedClaim: z.number().int().min(0).max(100_000),
 });
 
-adminRoutes.get('/settings', ...admin, (ctx) => ({ values: settings(ownTenantId(ctx.me)), defaults: DEFAULT_SETTINGS }));
+adminRoutes.get('/settings', ...admin, async (ctx) => {
+  const tenantId = await defaultTenantId();
+  const partners = await db.many<{ id: number; name: string; code: string; status: string }>(
+    'SELECT id, name, code, status FROM partners ORDER BY name',
+  );
+  const requestedId = Number(ctx.query.get('partnerId')) || 0;
+  const partnerId = partners.some((p) => p.id === requestedId) ? requestedId : 0;
+  return { partnerId, partners, values: settings(tenantId, partnerId), defaults: DEFAULT_SETTINGS };
+});
 
 adminRoutes.put('/settings', ...admin, async (ctx) => {
-  const tenantId = ownTenantId(ctx.me);
-  const saved = await saveSettings(SettingsBody.parse(await ctx.json()), tenantId);
-  await audit({ userId: ctx.me.id, tenantId, entity: 'settings', entityId: 0, action: 'Settings updated' });
-  return { values: saved, defaults: DEFAULT_SETTINGS };
+  const b = SettingsBody.parse(await ctx.json());
+  const tenantId = await defaultTenantId();
+  if (b.partnerId > 0 && !(await db.maybe('SELECT id FROM partners WHERE id = $1', [b.partnerId]))) {
+    throw badRequest('Unknown partner organisation.');
+  }
+  const { partnerId, ...rules } = b;
+  const saved = await saveSettings(rules, tenantId, partnerId);
+  await audit({
+    userId: ctx.me.id,
+    tenantId,
+    entity: 'settings',
+    entityId: partnerId,
+    action: partnerId ? 'Organisation settings updated' : 'Settings updated',
+  });
+  return { partnerId, values: saved, defaults: DEFAULT_SETTINGS };
 });

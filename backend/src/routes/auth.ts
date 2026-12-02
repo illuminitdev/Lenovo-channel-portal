@@ -91,44 +91,45 @@ authRoutes.post('/login', async (ctx) => {
   return { user: await publicUser(user.id), token, expiresIn: SESSION_SECONDS };
 });
 
+authRoutes.get('/workspaces', async () =>
+  db.many(`SELECT id, name FROM tenants WHERE status = 'Active' ORDER BY name`),
+);
+
 const RegisterBody = z.object({
   name: z.string().trim().min(1, 'Full name is required.').max(80),
   email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
-  company: z.string().trim().min(1, 'Company name is required.').max(80),
+  role: z.enum(['PARTNER', 'REVIEWER']).default('PARTNER'),
+  company: z.string().trim().max(80).optional().default(''),
   password: z.string().min(8, 'Password must be at least 8 characters.').max(200),
 });
 
-/** Public signup: submits a Tenant Admin access request for Platform Admin approval. */
+/** Public signup: submits a Partner or Reviewer access request for Lenovo Admin approval. */
 authRoutes.post('/register', async (ctx) => {
   rateLimit(ctx);
   const body = RegisterBody.parse(await ctx.json());
+  if (body.role === 'PARTNER' && !body.company) {
+    throw new HttpError(400, 'Company / partner organisation name is required.');
+  }
+  const tenant = await db.one(`SELECT id, name FROM tenants ORDER BY id LIMIT 1`);
   if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [body.email])) {
     throw new HttpError(409, 'An account with this email already exists. Try signing in.');
   }
   if (await db.maybe(`SELECT id FROM tenant_access_requests WHERE lower(email) = lower($1) AND status = 'Pending'`, [body.email])) {
     throw new HttpError(409, 'An access request for this email is already pending approval.');
   }
-  if (
-    await db.maybe(
-      `SELECT u.id FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE lower(t.name) = lower($1) AND u.role = 'ADMIN'`,
-      [body.company],
-    )
-  ) {
-    throw new HttpError(409, 'This company workspace already has a tenant administrator.');
-  }
   const hash = await bcrypt.hash(body.password, 10);
   const saved = await db.one(
-    `INSERT INTO tenant_access_requests (name, email, company_name, password_hash)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [body.name, body.email, body.company, hash],
+    `INSERT INTO tenant_access_requests (name, email, requested_role, tenant_id, company_name, password_hash)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+    [body.name, body.email, body.role, tenant.id, body.role === 'PARTNER' ? body.company : null, hash],
   );
   await audit({
-    tenantId: null,
+    tenantId: tenant.id,
     entity: 'access_request',
     entityId: saved.id,
-    action: 'Access requested',
+    action: `Access requested (${body.role})`,
     toStatus: 'Pending',
-    note: `${body.company} · ${body.email}`,
+    note: `${body.role === 'PARTNER' ? body.company : 'Programme team'} · ${body.email}`,
   });
   ctx.status = 201;
   return { ok: true, id: saved.id };

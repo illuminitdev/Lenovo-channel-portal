@@ -10,19 +10,26 @@ import type { AccessRequest } from '../shared';
 
 export const metadata = { title: 'Access requests' };
 
-type Params = { q?: string; status?: string };
+type Params = { q?: string; status?: string; role?: string };
 
-export default async function PlatformRequestsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const me = await requireUser('PLATFORM_ADMIN');
+const ROLE_LABEL: Record<'PARTNER' | 'REVIEWER', string> = {
+  PARTNER: 'Partner marketer',
+  REVIEWER: 'Programme reviewer',
+};
+
+export default async function AdminRequestsPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const me = await requireUser('ADMIN');
   const params = await searchParams;
   const q = (params.q ?? '').toLowerCase();
   const status = params.status ?? '';
+  const roleFilter = params.role ?? '';
 
-  const all = await apiGet<AccessRequest[]>('/platform/requests');
+  const all = await apiGet<AccessRequest[]>('/admin/requests');
   const filtered = all.filter(
     (r) =>
-      `${r.name} ${r.email} ${r.companyName}`.toLowerCase().includes(q) &&
-      (!status || r.status === status),
+      `${r.name} ${r.email} ${r.companyName ?? ''} ${r.tenantName ?? ''}`.toLowerCase().includes(q) &&
+      (!status || r.status === status) &&
+      (!roleFilter || r.requestedRole === roleFilter),
   );
 
   const pendingCount = all.filter((r) => r.status === 'Pending').length;
@@ -34,17 +41,27 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
       <PageHead
         role={me.role}
         title="Access requests"
-        sub="Review workspace signup requests. Approving a request creates or links the company workspace and activates the tenant admin."
+        sub="Review partner and reviewer signup requests. Approving creates the user account."
       />
 
       <div className="metrics">
-        <Metric label="Pending" value={pendingCount} note="Waiting for platform admin decision" />
-        <Metric label="Approved" value={approvedCount} note="Tenant admin accounts provisioned" />
+        <Metric label="Pending" value={pendingCount} note="Waiting for approval" />
+        <Metric label="Approved" value={approvedCount} note="Accounts provisioned" />
         <Metric label="Rejected" value={rejectedCount} note="Declined requests" />
       </div>
 
-      <FilterBar action="/platform/requests">
-        <input name="q" aria-label="Search requests" placeholder="Search name, email or company" defaultValue={params.q ?? ''} />
+      <FilterBar action="/admin/requests">
+        <input name="q" aria-label="Search requests" placeholder="Search name, email, company or workspace" defaultValue={params.q ?? ''} />
+        <AutoSubmitSelect
+          name="role"
+          label="Role"
+          value={roleFilter}
+          options={[
+            ['', 'All roles'],
+            ['PARTNER', 'Partner marketer'],
+            ['REVIEWER', 'Programme reviewer'],
+          ]}
+        />
         <AutoSubmitSelect
           name="status"
           label="Status"
@@ -64,6 +81,7 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
             <thead>
               <tr>
                 <th>Requester</th>
+                <th>Requested role</th>
                 <th>Company</th>
                 <th>Requested</th>
                 <th>Status</th>
@@ -78,10 +96,8 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
                     <strong>{r.name}</strong>
                     <small>{r.email}</small>
                   </td>
-                  <td>
-                    <strong>{r.companyName}</strong>
-                    {r.tenantName && r.tenantName !== r.companyName && <small>Linked: {r.tenantName}</small>}
-                  </td>
+                  <td>{ROLE_LABEL[r.requestedRole]}</td>
+                  <td>{r.companyName ?? <span className="muted">Programme team</span>}</td>
                   <td>{dateLabel(r.createdAt)}</td>
                   <td>
                     <Badge>{r.status}</Badge>
@@ -91,7 +107,7 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
                       <span className="muted">Awaiting review</span>
                     ) : (
                       <>
-                        {r.decidedByName ?? 'Platform admin'}
+                        {r.decidedByName ?? 'Admin'}
                         {r.decisionNote && <small>{r.decisionNote}</small>}
                       </>
                     )}
@@ -100,8 +116,8 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
                     {r.status === 'Pending' && (
                       <ModalTrigger
                         label="Review →"
-                        title={`Review request: ${r.companyName}`}
-                        sub={`${r.name} (${r.email}) requested Tenant admin access for ${r.companyName}.`}
+                        title={`Review ${ROLE_LABEL[r.requestedRole].toLowerCase()} request`}
+                        sub={`${r.name} (${r.email}) requested access to ${r.tenantName ?? 'workspace'}${r.companyName ? ` for ${r.companyName}` : ''}.`}
                       >
                         <DecisionForm action={decideAccessRequest.bind(null, r.id)} options={['Approved', 'Rejected']} />
                       </ModalTrigger>
@@ -111,7 +127,7 @@ export default async function PlatformRequestsPage({ searchParams }: { searchPar
               ))}
               {!filtered.length && (
                 <tr>
-                  <td colSpan={6} className="muted">
+                  <td colSpan={7} className="muted">
                     No matching access requests.
                   </td>
                 </tr>

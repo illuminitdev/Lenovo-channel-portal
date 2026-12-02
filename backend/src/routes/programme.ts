@@ -71,19 +71,50 @@ programmeRoutes.put('/partners/:id', auth, async (ctx) => {
 
 // ---------- Benefits ----------
 
+function currentQuarter() {
+  const d = new Date();
+  return `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3) + 1}`;
+}
+
 programmeRoutes.get('/benefits', auth, async (ctx) => {
   const user = ctx.me;
   const tenantId = ownTenantId(user);
+  const quarter = currentQuarter();
   const partner = user.partnerId ? await db.maybe('SELECT segment FROM partners WHERE id = $1 AND tenant_id = $2', [user.partnerId, tenantId]) : undefined;
   const items = await db.many('SELECT * FROM benefit_items ORDER BY id');
+  const usedRows = user.partnerId
+    ? await db.many<{ benefitId: number; used: number }>(
+        `SELECT benefit_id, COUNT(*)::int AS used
+           FROM benefit_requests
+          WHERE partner_id = $1 AND quarter = $2 AND status <> 'Rejected'
+          GROUP BY benefit_id`,
+        [user.partnerId, quarter],
+      )
+    : [];
+  const usedMap = new Map(usedRows.map((u) => [u.benefitId, u.used]));
   const requests = await db.many(
-    `SELECT r.id, b.name AS benefit, p.name AS partner, r.note, r.status, r.decision_note, r.created_at
+    `SELECT r.id, b.name AS benefit, p.name AS partner, r.note, r.quarter, r.status,
+            r.decision_note, r.scheduled_date, r.meeting_link, r.completed_at, r.created_at
        FROM benefit_requests r JOIN benefit_items b ON b.id = r.benefit_id JOIN partners p ON p.id = r.partner_id
       WHERE p.tenant_id = $1 ${user.role === 'PARTNER' ? 'AND r.partner_id = $2' : ''}
       ORDER BY r.created_at DESC`,
     user.role === 'PARTNER' ? [tenantId, user.partnerId] : [tenantId],
   );
-  return { items: items.map((b) => ({ ...b, eligible: !partner || b.segment === 'All' || b.segment === partner.segment })), requests };
+  return {
+    quarter,
+    items: items.map((b) => {
+      const usedThisQuarter = usedMap.get(b.id) ?? 0;
+      const quarterlyLimit = (b.quarterlyLimit as number | null) ?? null;
+      return {
+        ...b,
+        quarterlyLimit,
+        usedThisQuarter,
+        limitReached: quarterlyLimit !== null && usedThisQuarter >= quarterlyLimit,
+        eligible: !partner || b.segment === 'All' || b.segment === partner.segment,
+      };
+    }),
+    requests,
+  };
 });
 
 programmeRoutes.post('/benefits/:id/request', auth, role('PARTNER'), async (ctx) => {
@@ -95,16 +126,47 @@ programmeRoutes.post('/benefits/:id/request', auth, role('PARTNER'), async (ctx)
   if (benefit.segment !== 'All' && benefit.segment !== partner.segment) throw badRequest(`This benefit is for ${benefit.segment} partners.`);
   if (await db.maybe(`SELECT 1 FROM benefit_requests WHERE partner_id=$1 AND benefit_id=$2 AND status='Pending'`, [partnerId, benefit.id]))
     throw conflict('You already have a pending request for this benefit.');
-  const saved = await db.one('INSERT INTO benefit_requests (partner_id, benefit_id, note) VALUES ($1,$2,$3) RETURNING id', [partnerId, benefit.id, note]);
-  await audit({ userId: ctx.me.id, entity: 'benefit', entityId: saved.id, action: 'Requested', toStatus: 'Pending' });
+
+  const quarter = currentQuarter();
+  const limit = benefit.quarterlyLimit as number | null;
+  if (limit !== null) {
+    const row = await db.one<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM benefit_requests WHERE partner_id = $1 AND benefit_id = $2 AND quarter = $3 AND status <> 'Rejected'`,
+      [partnerId, benefit.id, quarter],
+    );
+    if (row.n >= limit) {
+      throw conflict(`Quarterly limit reached for ${benefit.name} (${limit} per quarter in ${quarter}).`);
+    }
+  }
+
+  const saved = await db.one('INSERT INTO benefit_requests (partner_id, benefit_id, note, quarter) VALUES ($1,$2,$3,$4) RETURNING id', [
+    partnerId,
+    benefit.id,
+    note,
+    quarter,
+  ]);
+  await audit({ userId: ctx.me.id, tenantId: ownTenantId(ctx.me), entity: 'benefit', entityId: saved.id, action: 'Requested', toStatus: 'Pending' });
   ctx.status = 201;
   return saved;
 });
 
 const Decision = z.object({ decision: z.enum(['Approved', 'Rejected']), note: z.string().trim().max(500).default('') });
 
+const BenefitDecision = z.object({
+  decision: z.enum(['Approved', 'Rejected']),
+  note: z.string().trim().max(500).default(''),
+  scheduledDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date.').optional().or(z.literal('')),
+  meetingLink: z
+    .string()
+    .trim()
+    .url('Enter a valid URL starting with https://')
+    .refine((u) => /^https?:\/\//.test(u), 'Use an http(s) URL.')
+    .optional()
+    .or(z.literal('')),
+});
+
 programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), async (ctx) => {
-  const { decision, note } = Decision.parse(await ctx.json());
+  const { decision, note, scheduledDate, meetingLink } = BenefitDecision.parse(await ctx.json());
   const tenantId = ownTenantId(ctx.me);
   const r = await db.maybe(
     `SELECT r.id, r.status FROM benefit_requests r JOIN partners p ON p.id = r.partner_id WHERE r.id = $1 AND p.tenant_id = $2`,
@@ -113,8 +175,65 @@ programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), 
   if (!r) throw notFound();
   if (r.status !== 'Pending') throw conflict('Only pending requests can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');
-  await db.run('UPDATE benefit_requests SET status=$1, decision_note=$2 WHERE id=$3', [decision, note || null, r.id]);
-  await audit({ userId: ctx.me.id, tenantId, entity: 'benefit', entityId: r.id, action: `Decision: ${decision}`, fromStatus: 'Pending', toStatus: decision, note });
+
+  const nextStatus = decision === 'Approved' && (scheduledDate || meetingLink) ? 'Scheduled' : decision;
+  await db.run(
+    `UPDATE benefit_requests SET status=$1, decision_note=$2, scheduled_date=$3, meeting_link=$4 WHERE id=$5`,
+    [nextStatus, note || null, decision === 'Approved' ? scheduledDate || null : null, decision === 'Approved' ? meetingLink || null : null, r.id],
+  );
+  await audit({ userId: ctx.me.id, tenantId, entity: 'benefit', entityId: r.id, action: `Decision: ${nextStatus}`, fromStatus: 'Pending', toStatus: nextStatus, note });
+  return { ok: true };
+});
+
+const BenefitProgress = z.object({
+  status: z.enum(['Scheduled', 'Completed']),
+  scheduledDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date.').optional().or(z.literal('')),
+  meetingLink: z
+    .string()
+    .trim()
+    .url('Enter a valid URL starting with https://')
+    .refine((u) => /^https?:\/\//.test(u), 'Use an http(s) URL.')
+    .optional()
+    .or(z.literal('')),
+  note: z.string().trim().max(500).default(''),
+});
+
+programmeRoutes.post('/benefits/requests/:id/progress', auth, role('REVIEWER'), async (ctx) => {
+  const b = BenefitProgress.parse(await ctx.json());
+  const tenantId = ownTenantId(ctx.me);
+  const r = await db.maybe(
+    `SELECT r.id, r.status, r.scheduled_date, r.meeting_link, r.decision_note
+       FROM benefit_requests r JOIN partners p ON p.id = r.partner_id
+      WHERE r.id = $1 AND p.tenant_id = $2`,
+    [ctx.param('id'), tenantId],
+  );
+  if (!r) throw notFound();
+  if (!['Approved', 'Scheduled'].includes(r.status)) throw conflict('Only approved or scheduled benefit requests can be updated.');
+
+  const scheduledDate = b.scheduledDate || r.scheduledDate || null;
+  const meetingLink = b.meetingLink || r.meetingLink || null;
+  const decisionNote = b.note || r.decisionNote || null;
+
+  await db.run(
+    `UPDATE benefit_requests
+        SET status = $1,
+            scheduled_date = $2,
+            meeting_link = $3,
+            decision_note = $4,
+            completed_at = CASE WHEN $1 = 'Completed' THEN now() ELSE completed_at END
+      WHERE id = $5`,
+    [b.status, scheduledDate, meetingLink, decisionNote, r.id],
+  );
+  await audit({
+    userId: ctx.me.id,
+    tenantId,
+    entity: 'benefit',
+    entityId: r.id,
+    action: b.status === 'Completed' ? 'Marked completed' : 'Session scheduled',
+    fromStatus: r.status,
+    toStatus: b.status,
+    note: b.note || scheduledDate || null,
+  });
   return { ok: true };
 });
 
@@ -122,7 +241,7 @@ programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), 
 
 programmeRoutes.get('/rewards', auth, async (ctx) => {
   const items = await db.many('SELECT * FROM reward_items ORDER BY cost');
-  const pointsPerActivity = settings(ownTenantId(ctx.me)).pointsPerActivity;
+  const pointsPerActivity = settings(ownTenantId(ctx.me), ctx.me.partnerId).pointsPerActivity;
   if (ctx.me.role !== 'PARTNER') return { items, pointsPerActivity, balance: null, available: null, entries: [] };
   const { balance, available } = await pointsFor(ctx.me.partnerId!);
   const entries = await db.many(
@@ -140,7 +259,7 @@ programmeRoutes.post('/rewards/earn', auth, role('PARTNER'), async (ctx) => {
     .parse(await ctx.json());
   const saved = await db.one(`INSERT INTO points_entries (partner_id, kind, points, reason, evidence) VALUES ($1, 'earn', $2, $3, $4) RETURNING id`, [
     partnerId,
-    settings(tenantId).pointsPerActivity,
+    settings(tenantId, partnerId).pointsPerActivity,
     b.activity,
     b.evidence,
   ]);

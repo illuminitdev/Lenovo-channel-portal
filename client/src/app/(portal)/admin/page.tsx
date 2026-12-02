@@ -7,11 +7,13 @@ import { Kv, Metric, PageHead } from '@/components/ui';
 export const metadata = { title: 'Admin overview' };
 
 interface AdminOverviewData {
+  workspaces: { total: number; active: number; suspended: number };
+  pendingRequests: number;
   users: { total: number; active: number; inactive: number; byRole: Record<string, number>; activeThisWeek: number };
   partners: { total: number; active: number; invited: number };
   funding: { total: number; submitted: number; approvedAmount: number };
   claims: { submitted: number; approvedAmount: number; paidAmount: number };
-  recent: { id: number; by: string; entity: string; action: string; note: string | null; createdAt: string }[];
+  recent: { id: number; by: string; entity: string; action: string; note: string | null; tenantName: string | null; createdAt: string }[];
   pagination?: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
@@ -28,6 +30,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         sub="Accounts, partner organisations and activity across the whole platform."
         action={
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link className="btn secondary" href="/admin/requests">
+              Access requests ({d.pendingRequests}) →
+            </Link>
             <Link className="btn secondary" href="/admin/partners">
               Partner organisations →
             </Link>
@@ -38,9 +43,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         }
       />
       <div className="metrics">
+        <Metric href="/admin/requests" label="Pending requests" value={d.pendingRequests} note="Partner & reviewer signups" />
         <Metric href="/admin/partners" label="Partner organisations" value={d.partners.total} note={`${d.partners.active} active · ${d.partners.invited} invited or suspended`} />
         <Metric href="/admin/reviewers" label="Programme reviewers" value={d.users.byRole.REVIEWER ?? 0} note="Auditors with review permissions" />
-        <Metric href="/admin/users" label="All users" value={d.users.total} note={`${d.users.active} active · ${d.users.inactive} deactivated`} />
         <Metric label="Funding approved" value={money(d.funding.approvedAmount)} note={`${d.funding.total} requests · ${d.funding.submitted} in review`} />
       </div>
       <div className="grid">
@@ -117,7 +122,6 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             <h3>Accounts by role</h3>
             <Kv k="Partner users" v={d.users.byRole.PARTNER ?? 0} />
             <Kv k="Programme reviewers" v={d.users.byRole.REVIEWER ?? 0} />
-            <Kv k="Tenant admins" v={d.users.byRole.ADMIN ?? 0} />
             <Kv k="Signed in this week" v={d.users.activeThisWeek} />
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '14px' }}>
               <Link className="btn secondary" href="/admin/partners">
@@ -133,7 +137,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           </section>
           <section className="panel">
             <h3>Programme settings</h3>
-            <p className="muted small">Funding limits, contribution share, default budgets and reward points.</p>
+            <p className="muted small">Funding limits, contribution share, default budgets and reward points per workspace.</p>
             <Link className="btn secondary" href="/admin/settings">
               Open settings →
             </Link>

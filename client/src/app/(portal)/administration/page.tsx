@@ -1,9 +1,11 @@
 import { apiGet } from '@/lib/api';
-import { decideBenefit, decidePoints } from '@/lib/actions';
+import { decideBenefit, decidePoints, progressBenefit } from '@/lib/actions';
 import { dateLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import type { BenefitsData, ReviewQueue } from '@/lib/types';
 import { Badge, Crumbs, PageHead } from '@/components/ui';
+import { ActionForm, Submit } from '@/components/forms';
+import { ModalTrigger } from '@/components/Modal';
 import { DecisionForm } from '@/components/DecisionForm';
 
 export const metadata = { title: 'Administration' };
@@ -34,7 +36,28 @@ export default async function AdministrationPage() {
                   {b.note} · {dateLabel(b.createdAt)}
                 </small>
               </summary>
-              <DecisionForm action={decideBenefit.bind(null, b.id)} options={['Approved', 'Rejected']} />
+              <ActionForm action={decideBenefit.bind(null, b.id)}>
+                <div className="fields">
+                  <div className="field">
+                    <label htmlFor={`b-date-${b.id}`}>Scheduled date (optional)</label>
+                    <input id={`b-date-${b.id}`} name="scheduledDate" type="date" />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`b-link-${b.id}`}>Meeting / review link (optional)</label>
+                    <input id={`b-link-${b.id}`} name="meetingLink" type="url" placeholder="https://teams.microsoft.com/..." />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor={`b-note-${b.id}`}>Decision note (required if rejecting)</label>
+                  <textarea id={`b-note-${b.id}`} name="note" maxLength={500} />
+                </div>
+                <div className="actions">
+                  <Submit value="Approved">Approve</Submit>
+                  <Submit value="Rejected" secondary>
+                    Reject
+                  </Submit>
+                </div>
+              </ActionForm>
             </details>
           ))}
           {!q.benefits.length && <p className="muted pad">No pending benefit requests.</p>}
@@ -72,23 +95,82 @@ export default async function AdministrationPage() {
                 <th>Benefit</th>
                 <th>Partner</th>
                 <th>Status</th>
+                <th>Schedule &amp; link</th>
                 <th>Note</th>
+                <th />
               </tr>
             </thead>
             <tbody>
               {decided.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.benefit}</td>
+                  <td>
+                    {r.benefit}
+                    <small>{r.quarter}</small>
+                  </td>
                   <td>{r.partner}</td>
                   <td>
                     <Badge>{r.status}</Badge>
                   </td>
+                  <td>
+                    {r.scheduledDate || r.meetingLink ? (
+                      <div>
+                        {r.scheduledDate && <strong>{dateLabel(r.scheduledDate)}</strong>}
+                        {r.meetingLink && (
+                          <small>
+                            <a href={r.meetingLink} target="_blank" rel="noreferrer">
+                              Meeting / review link →
+                            </a>
+                          </small>
+                        )}
+                      </div>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td>{r.decisionNote ?? '—'}</td>
+                  <td>
+                    {['Approved', 'Scheduled'].includes(r.status) && (
+                      <ModalTrigger
+                        label="Manage →"
+                        title={`${r.benefit} · ${r.partner}`}
+                        sub="Set or update the scheduled date and meeting link, or mark this benefit as completed."
+                      >
+                        <ActionForm action={progressBenefit.bind(null, r.id)}>
+                          <div className="fields">
+                            <div className="field">
+                              <label htmlFor={`p-date-${r.id}`}>Scheduled date</label>
+                              <input id={`p-date-${r.id}`} name="scheduledDate" type="date" defaultValue={r.scheduledDate ?? ''} />
+                            </div>
+                            <div className="field">
+                              <label htmlFor={`p-link-${r.id}`}>Meeting / review link</label>
+                              <input
+                                id={`p-link-${r.id}`}
+                                name="meetingLink"
+                                type="url"
+                                placeholder="https://teams.microsoft.com/..."
+                                defaultValue={r.meetingLink ?? ''}
+                              />
+                            </div>
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`p-note-${r.id}`}>Notes</label>
+                            <textarea id={`p-note-${r.id}`} name="note" maxLength={500} defaultValue={r.decisionNote ?? ''} />
+                          </div>
+                          <div className="actions">
+                            <Submit value="Scheduled" secondary>
+                              Save schedule
+                            </Submit>
+                            <Submit value="Completed">Mark completed</Submit>
+                          </div>
+                        </ActionForm>
+                      </ModalTrigger>
+                    )}
+                  </td>
                 </tr>
               ))}
               {!decided.length && (
                 <tr>
-                  <td colSpan={4} className="muted">
+                  <td colSpan={6} className="muted">
                     Nothing decided yet.
                   </td>
                 </tr>

@@ -11,16 +11,16 @@ const password = process.env.ADMIN_PASSWORD || 'lenovo@2026';
 
 async function main() {
   await migrate(false);
-  const tenant = await db.one(
+  await db.run(
     `INSERT INTO tenants (name, slug, status) VALUES ('Lenovo', 'lenovo', 'Active')
-     ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+     ON CONFLICT (slug) DO NOTHING`,
   );
   await db.run(
-    `INSERT INTO users (email, password_hash, name, role, tenant_id) VALUES ($1, $2, 'Tenant admin', 'ADMIN', $3)
-     ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'ADMIN', active = true, partner_id = NULL, tenant_id = EXCLUDED.tenant_id`,
-    [email, await bcrypt.hash(password, 10), tenant.id],
+    `INSERT INTO users (email, password_hash, name, role, tenant_id) VALUES ($1, $2, 'Lenovo admin', 'ADMIN', NULL)
+     ON CONFLICT (email) DO UPDATE SET name = 'Lenovo admin', password_hash = EXCLUDED.password_hash, role = 'ADMIN', active = true, partner_id = NULL, tenant_id = NULL`,
+    [email, await bcrypt.hash(password, 10)],
   );
-  console.log(`Platform admin ready: ${email}`);
+  console.log(`Lenovo admin ready: ${email}`);
 }
 
 main()
