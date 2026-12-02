@@ -93,7 +93,7 @@ function serialize(f: Row, c: Row | undefined, files: Row[], claim: Row | undefi
                 decidedAt: claim.decidedAt as Date | null,
                 paymentRef: claim.paymentRef as string | null,
                 paidAt: claim.paidAt as string | null,
-                limit: claimLimit(f.amount, c.actualSpend, f.tenantId as number),
+                limit: claimLimit(f.amount, c.actualSpend, f.tenantId as number, f.partnerId as number),
               }
             : null,
         }

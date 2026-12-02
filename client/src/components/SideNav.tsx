@@ -56,19 +56,12 @@ const NAV: Record<Role, { main: Item[]; programme?: Item[] }> = {
   ADMIN: {
     main: [
       ['/admin', LuLayoutDashboard, 'Overview'],
+      ['/admin/requests', LuClipboardCheck, 'Access requests'],
       ['/admin/partners', LuBuilding2, 'Partners'],
-      ['/admin/reviewers', LuClipboardCheck, 'Reviewers'],
+      ['/admin/reviewers', LuShieldCheck, 'Reviewers'],
       ['/admin/users', LuUsers, 'All users'],
       ['/admin/settings', LuSettings, 'Settings'],
       ['/admin/profile', LuUserRound, 'Profile'],
-    ],
-  },
-  PLATFORM_ADMIN: {
-    main: [
-      ['/platform', LuLayoutDashboard, 'Overview'],
-      ['/platform/requests', LuClipboardCheck, 'Access requests'],
-      ['/platform/tenants', LuBuilding2, 'Tenants'],
-      ['/platform/profile', LuUserRound, 'Profile'],
     ],
   },
 };
@@ -77,14 +70,14 @@ const NAV: Record<Role, { main: Item[]; programme?: Item[] }> = {
 export function SideNav({ role, queueCount }: { role: Role; queueCount: number }) {
   const path = usePathname();
   const active = (href: string) =>
-    href === '/' || href === '/admin' || href === '/platform'
+    href === '/' || href === '/admin'
       ? path === href
       : path === href || path.startsWith(href + '/') || (href === '/funding' && path === '/claims');
   const link = ([href, Icon, label]: Item) => (
     <Link key={href} href={href} className={active(href) ? 'active' : undefined} aria-current={active(href) ? 'page' : undefined}>
       <Icon className="navicon" aria-hidden />
       {label}
-      {(href === '/review' || href === '/platform/requests') && queueCount > 0 && <span className="navcount">{queueCount}</span>}
+      {(href === '/review' || href === '/admin/requests') && queueCount > 0 && <span className="navcount">{queueCount}</span>}
     </Link>
   );
   const nav = NAV[role];

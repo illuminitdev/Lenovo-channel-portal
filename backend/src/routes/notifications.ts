@@ -55,11 +55,11 @@ function linkFor(entity: string, fundingId: number | null, role: AuthUser['role'
     case 'settings':
       return '/admin/settings';
     case 'access_request':
-      return role === 'PLATFORM_ADMIN' ? '/platform/requests' : '/admin';
+      return '/admin/requests';
     case 'tenant':
-      return role === 'PLATFORM_ADMIN' ? '/platform/tenants' : '/admin';
+      return '/admin/workspaces';
     default:
-      return role === 'PLATFORM_ADMIN' ? '/platform/admins' : '/admin/users';
+      return '/admin/users';
   }
 }
 
@@ -81,12 +81,9 @@ async function notificationsFor(user: AuthUser) {
   } else if (user.role === 'REVIEWER') {
     params.push(user.id, user.tenantId);
     where = `r.entity IN ('funding','assets','claim','benefit','points') AND r.tenant_id = $2 AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
-  } else if (user.role === 'ADMIN') {
-    params.push(user.id, user.tenantId);
-    where = `r.entity IN ('user','partner','settings','access_request','tenant') AND r.tenant_id = $2 AND (r.user_id IS NULL OR r.user_id <> $1)`;
   } else {
     params.push(user.id);
-    where = `r.entity IN ('access_request','tenant','user') AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    where = `r.entity IN ('user','partner','settings','access_request','tenant') AND (r.user_id IS NULL OR r.user_id <> $1)`;
   }
   const [me, rows] = await Promise.all([
     db.one('SELECT notifications_seen_at FROM users WHERE id = $1', [user.id]),

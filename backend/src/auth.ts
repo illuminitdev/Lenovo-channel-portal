@@ -4,7 +4,7 @@ import { env } from './env';
 import { forbidden, parseCookies, unauthorized } from './lib/http';
 import type { Ctx, Step } from './lib/router';
 
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'PLATFORM_ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
 
 export interface AuthUser {
   id: number;

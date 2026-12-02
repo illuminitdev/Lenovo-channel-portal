@@ -56,7 +56,7 @@ export function DemoCredentials() {
 
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Tenant admin</strong>
+            <strong>Lenovo admin</strong>
             <button
               type="button"
               className="textbutton"
@@ -70,25 +70,6 @@ export function DemoCredentials() {
             admin@lenovo.com
             <br />
             lenovo@2026
-          </p>
-        </div>
-
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong>Platform admin</strong>
-            <button
-              type="button"
-              className="textbutton"
-              style={{ fontSize: '12px' }}
-              onClick={() => fill('admin@ushodaya.com', 'ushodaya2026!')}
-            >
-              Fill credentials
-            </button>
-          </div>
-          <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: '13px' }}>
-            admin@ushodaya.com
-            <br />
-            ushodaya2026!
           </p>
         </div>
       </div>

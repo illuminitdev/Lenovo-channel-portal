@@ -57,8 +57,7 @@ export async function seed() {
       ).id as number;
     const partnerUser = await user('partner@demo.example', 'PartnerDemo26!', 'Partner marketer', 'PARTNER', northstar, tenantId);
     await user('reviewer@demo.example', 'ReviewerDemo26!', 'Programme reviewer', 'REVIEWER', null, tenantId);
-    await user('admin@lenovo.com', 'lenovo@2026', 'Tenant admin', 'ADMIN', null, tenantId);
-    await user('admin@ushodaya.com', 'ushodaya2026!', 'Platform admin', 'PLATFORM_ADMIN', null, null);
+    await user('admin@lenovo.com', 'lenovo@2026', 'Lenovo admin', 'ADMIN', null, null);
 
     // ---- Campaign kits ----
     const kitAssets = (n: number) =>
@@ -188,12 +187,18 @@ export async function seed() {
     ]);
 
     // ---- Benefits and rewards ----
-    for (const [name, description, segment, limitText] of [
-      ['Campaign planning workshop', 'A planning session to define your audience, activity and evidence checklist.', 'All', 'One session per quarter'],
-      ['Co-marketing content review', 'A review of your proposed campaign creative and messaging.', 'All', 'Two reviews per quarter'],
-      ['Solution demo session', 'A specialist-led demonstration for your customer campaign.', 'Strategic', 'Subject to scheduling'],
-    ])
-      await tx.run('INSERT INTO benefit_items (name, description, segment, limit_text) VALUES ($1,$2,$3,$4)', [name, description, segment, limitText]);
+    for (const [name, description, segment, limitText, quarterlyLimit] of [
+      ['Campaign planning workshop', 'A planning session to define your audience, activity and evidence checklist.', 'All', 'One session per quarter', 1],
+      ['Co-marketing content review', 'A review of your proposed campaign creative and messaging.', 'All', 'Two reviews per quarter', 2],
+      ['Solution demo session', 'A specialist-led demonstration for your customer campaign.', 'Strategic', 'Subject to scheduling', null],
+    ] as const)
+      await tx.run('INSERT INTO benefit_items (name, description, segment, limit_text, quarterly_limit) VALUES ($1,$2,$3,$4,$5)', [
+        name,
+        description,
+        segment,
+        limitText,
+        quarterlyLimit,
+      ]);
     for (const [name, cost] of [
       ['Training workshop credit', 500],
       ['Campaign creative support', 1000],
@@ -207,11 +212,10 @@ export async function seed() {
       ]);
   });
 
-  console.log(`Seeded: 1 tenant, 1 partner, 4 users, 3 kits, 3 modules, funding requests, benefits and rewards.`);
+  console.log(`Seeded: 1 workspace, 1 partner, 3 users, 3 kits, 3 modules, funding requests, benefits and rewards.`);
   console.log('  partner@demo.example / PartnerDemo26!');
   console.log('  reviewer@demo.example / ReviewerDemo26!');
-  console.log('  admin@lenovo.com / lenovo@2026 (tenant admin)');
-  console.log('  admin@ushodaya.com / ushodaya2026! (platform admin)');
+  console.log('  admin@lenovo.com / lenovo@2026 (Lenovo admin)');
 }
 
 if (require.main === module) {

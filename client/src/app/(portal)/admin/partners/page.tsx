@@ -6,7 +6,7 @@ import { Badge, FilterBar, Flash, Metric, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { createPartner } from '@/lib/actions';
-import { PartnerForm, type AdminPartner } from '../shared';
+import { PartnerForm, type AdminPartner, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Partner organisations' };
 
@@ -20,7 +20,10 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
   const segment = params.segment ?? '';
   const status = params.status ?? '';
 
-  const all = await apiGet<AdminPartner[]>('/admin/partners');
+  const [all, workspaces] = await Promise.all([
+    apiGet<AdminPartner[]>('/admin/partners'),
+    apiGet<AdminWorkspace[]>('/admin/workspaces'),
+  ]);
   const filtered = all.filter(
     (p) =>
       `${p.name} ${p.code} ${p.focus} ${p.owner} ${p.contact}`.toLowerCase().includes(q) &&
@@ -43,7 +46,7 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
             title="Add a partner organisation"
             sub="New organisations get the default annual budget from Settings unless you specify one."
           >
-            <PartnerForm action={createPartner} inModal />
+            <PartnerForm action={createPartner} workspaces={workspaces} inModal />
           </ModalTrigger>
         }
       />

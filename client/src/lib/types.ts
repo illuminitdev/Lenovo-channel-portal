@@ -1,4 +1,4 @@
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'PLATFORM_ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
 
 export interface ProgrammeSettings {
   programmeName: string;
@@ -189,6 +189,29 @@ export interface ReviewQueue {
 }
 
 export interface BenefitsData {
-  items: { id: number; name: string; description: string; segment: string; limitText: string; eligible: boolean }[];
-  requests: { id: number; benefit: string; partner: string; note: string; status: string; decisionNote: string | null; createdAt: string }[];
+  quarter: string;
+  items: {
+    id: number;
+    name: string;
+    description: string;
+    segment: string;
+    limitText: string;
+    quarterlyLimit: number | null;
+    usedThisQuarter: number;
+    limitReached: boolean;
+    eligible: boolean;
+  }[];
+  requests: {
+    id: number;
+    benefit: string;
+    partner: string;
+    note: string;
+    quarter: string;
+    status: string;
+    decisionNote: string | null;
+    scheduledDate: string | null;
+    meetingLink: string | null;
+    completedAt: string | null;
+    createdAt: string;
+  }[];
 }

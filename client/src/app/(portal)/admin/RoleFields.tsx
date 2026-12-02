@@ -3,15 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import type { Role } from '@/lib/types';
-import { brand } from '@/lib/brand';
-
-const brandName = brand.name;
 
 const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Tenant admin',
-  PLATFORM_ADMIN: 'Platform admin',
+  ADMIN: 'Lenovo admin',
 };
 
 const MANAGEABLE_ROLES: [Role, string][] = [
@@ -20,8 +16,7 @@ const MANAGEABLE_ROLES: [Role, string][] = [
 ];
 
 /**
- * Role select plus partner organisation select. Tenant admins can only provision
- * partner marketers and programme reviewers (admins cannot be created from the UI).
+ * Role select plus partner organisation select.
  */
 export function RoleFields({
   defaultRole,
@@ -30,8 +25,10 @@ export function RoleFields({
   lockedAdmin,
 }: {
   defaultRole: Role;
+  defaultTenantId?: number | null;
   defaultPartnerId?: number | null;
-  partners: { id: number; name: string; code: string }[];
+  workspaces?: { id: number; name: string }[];
+  partners: { id: number; name: string; code: string; tenantId?: number }[];
   lockedAdmin?: boolean;
 }) {
   const isAdmin = lockedAdmin || defaultRole === 'ADMIN';
@@ -85,7 +82,7 @@ export function RoleFields({
       ) : (
         <div className="field">
           <label>Organisation</label>
-          <input value={`${brandName} programme team`} readOnly />
+          <input value={role === 'ADMIN' ? 'Lenovo administration' : 'Lenovo programme team'} readOnly />
         </div>
       )}
     </>

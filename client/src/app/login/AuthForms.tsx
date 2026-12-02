@@ -8,6 +8,7 @@ import { DemoCredentials } from '@/components/DemoCredentials';
 
 export function AuthForms({ productName, programmeName }: { productName: string; programmeName: string }) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [role, setRole] = useState<'PARTNER' | 'REVIEWER'>('PARTNER');
 
   if (mode === 'signup') {
     return (
@@ -25,9 +26,18 @@ export function AuthForms({ productName, programmeName }: { productName: string;
             <input id="signup-email" name="email" type="email" autoComplete="email" required placeholder="you@company.com" />
           </div>
           <div className="field">
-            <label htmlFor="signup-company">Company</label>
-            <input id="signup-company" name="company" type="text" autoComplete="organization" required maxLength={80} placeholder="Acme Ltd" />
+            <label htmlFor="signup-role">Account type</label>
+            <select id="signup-role" name="role" value={role} onChange={(e) => setRole(e.target.value as 'PARTNER' | 'REVIEWER')}>
+              <option value="PARTNER">Partner marketer</option>
+              <option value="REVIEWER">Programme reviewer</option>
+            </select>
           </div>
+          {role === 'PARTNER' && (
+            <div className="field">
+              <label htmlFor="signup-company">Company</label>
+              <input id="signup-company" name="company" type="text" autoComplete="organization" required maxLength={80} placeholder="Acme Ltd" />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="signup-password">Password</label>
             <PasswordInput id="signup-password" name="password" autoComplete="new-password" placeholder="At least 8 characters" minLength={8} />
