@@ -34,6 +34,8 @@ const TITLES: [RegExp, Title | ((role: Role) => Title)][] = [
   [/^\/admin\/partners\/new$/, ['Add organisation', 'Create a partner organisation.']],
   [/^\/admin\/partners\/\d+$/, ['Edit organisation', 'Organisation details, segment, status and budget.']],
   [/^\/admin\/partners$/, ['Partners', 'Manage partner organisations.']],
+  [/^\/admin\/library\/\d+$/, ['Edit campaign kit', 'Update kit details, assets and metadata.']],
+  [/^\/admin\/library$/, ['Campaign library', 'Create and manage approved campaign kits for partners.']],
   [/^\/admin\/settings$/, ['Settings', 'Programme rules used across the portal.']],
   [/^\/admin\/profile$/, ['Profile', 'Your Lenovo admin account and sign-in password.']],
 ];

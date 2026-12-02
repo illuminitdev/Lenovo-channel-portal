@@ -114,6 +114,8 @@ export interface Kit {
   version: string;
   expiry: string;
   assets: { name: string; detail: string; customisable: boolean }[];
+  inUse?: boolean;
+  fundingCount?: number;
 }
 
 export interface Customisation {
@@ -185,7 +187,7 @@ export interface ReviewQueue {
   claims: Funding[];
   payments: Funding[];
   benefits: { id: number; partner: string; benefit: string; note: string; createdAt: string }[];
-  points: { id: number; partner: string; kind: string; points: number; reason: string; evidence: string | null; createdAt: string }[];
+  points: { id: number; partner: string; kind: string; points: number; reason: string; evidence: string | null; proofFileName?: string | null; createdAt: string }[];
 }
 
 export interface BenefitsData {

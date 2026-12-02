@@ -6,8 +6,8 @@
   /* Brand */
   --brand: #e2231a;
   --brand-strong: #c41d15;
-  --brand-dark: #171315;
-  --brand-gradient: linear-gradient(135deg, #3a0d11 0%, #1b1416 30%, #171315 60%, #4a0e13 100%);
+  --brand-dark: #111113;
+  --brand-gradient: linear-gradient(135deg, #111113 0%, #161618 60%, #1c1c1f 100%);
 
   /* Neutrals */
   --ink: #1a1a1a;

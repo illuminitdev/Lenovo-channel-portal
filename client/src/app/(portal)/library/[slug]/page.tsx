@@ -67,14 +67,14 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
               <h3>Your readiness checklist</h3>
               <Check done={learned}>Complete campaign essentials</Check>
               <Check done={!!customisation}>Customise partner details</Check>
-              <Check done={false}>Request funding before committing spend</Check>
+              <Check done={!!kit.inUse}>Request funding before committing spend</Check>
               <p className="muted small spaced">
                 Approved source kit · Version {kit.version}
                 <br />
                 Valid until {kit.expiry}
               </p>
               <Link className="btn secondary" href="/enablement">
-                Start enablement
+                {learned ? 'View enablement' : 'Start enablement'}
               </Link>
             </div>
           )}

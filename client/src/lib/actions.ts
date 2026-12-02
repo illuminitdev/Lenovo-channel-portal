@@ -252,7 +252,7 @@ export async function progressBenefit(id: number, _prev: FormState, fd: FormData
 }
 
 export async function earnPoints(_prev: FormState, fd: FormData) {
-  return run(() => apiSend('POST', '/rewards/earn', { activity: str(fd, 'activity'), evidence: str(fd, 'evidence') }), 'Activity submitted for points approval.');
+  return run(() => apiSend('POST', '/rewards/earn', fd), 'Activity submitted for points approval.');
 }
 
 export async function redeemReward(id: number, _prev: FormState) {
@@ -261,7 +261,30 @@ export async function redeemReward(id: number, _prev: FormState) {
 
 export async function decidePoints(id: number, _prev: FormState, fd: FormData) {
   const decision = intent(fd);
-  return run(() => apiSend('POST', `/rewards/entries/${id}/decision`, { decision, note: str(fd, 'note') }), `Decision recorded: ${decision}.`);
+  return run(
+    () =>
+      apiSend('POST', `/rewards/entries/${id}/decision`, {
+        decision,
+        note: str(fd, 'note'),
+        scheduledDate: str(fd, 'scheduledDate'),
+        meetingLink: str(fd, 'meetingLink'),
+      }),
+    `Decision recorded: ${decision}.`,
+  );
+}
+
+export async function progressPoints(id: number, _prev: FormState, fd: FormData) {
+  const status = intent(fd);
+  return run(
+    () =>
+      apiSend('POST', `/rewards/entries/${id}/progress`, {
+        status,
+        scheduledDate: str(fd, 'scheduledDate'),
+        meetingLink: str(fd, 'meetingLink'),
+        note: str(fd, 'note'),
+      }),
+    status === 'Completed' ? 'Reward marked as completed.' : 'Schedule updated.',
+  );
 }
 
 // ---------- Unified admin ----------
@@ -350,5 +373,49 @@ export async function updateWorkspace(id: number, _prev: FormState, fd: FormData
     undefined,
     `/admin/workspaces/${id}?saved=updated`,
   );
+}
+
+function parseKitAssets(raw: string) {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [name, detail = 'Approved master content', flag = ''] = line.split('|').map((s) => s.trim());
+      return { name, detail: detail || 'Approved master content', customisable: /custom/i.test(flag) };
+    });
+}
+
+const kitBody = (fd: FormData) => ({
+  title: str(fd, 'title'),
+  type: str(fd, 'type'),
+  description: str(fd, 'description'),
+  audience: str(fd, 'audience'),
+  channel: str(fd, 'channel'),
+  prepTime: str(fd, 'prepTime'),
+  market: str(fd, 'market'),
+  version: str(fd, 'version'),
+  expiry: str(fd, 'expiry'),
+  assets: parseKitAssets(str(fd, 'assetsText')),
+});
+
+export async function createKit(_prev: FormState, fd: FormData) {
+  return run(() => apiSend('POST', '/admin/kits', kitBody(fd)), undefined, '/admin/library?saved=created');
+}
+
+export async function updateKit(id: number, _prev: FormState, fd: FormData) {
+  return run(() => apiSend('PUT', `/admin/kits/${id}`, kitBody(fd)), undefined, `/admin/library/${id}?saved=updated`);
+}
+
+export async function archiveKit(id: number, archived: boolean, _prev: FormState) {
+  return run(
+    () => apiSend('POST', `/admin/kits/${id}/archive`, { archived }),
+    undefined,
+    `/admin/library/${id}?saved=${archived ? 'archived' : 'restored'}`,
+  );
+}
+
+export async function deleteKit(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/admin/kits/${id}`), undefined, '/admin/library?saved=deleted');
 }
 

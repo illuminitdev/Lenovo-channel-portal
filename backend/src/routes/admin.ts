@@ -584,3 +584,117 @@ adminRoutes.put('/settings', ...admin, async (ctx) => {
   });
   return { partnerId, values: saved, defaults: DEFAULT_SETTINGS };
 });
+
+// ---------- Campaign library (kits) ----------
+
+const KitAsset = z.object({
+  name: z.string().trim().min(1).max(120),
+  detail: z.string().trim().min(1).max(200),
+  customisable: z.boolean().default(false),
+});
+
+const KitBody = z.object({
+  title: z.string().trim().min(1, 'Title is required.').max(100),
+  type: z.string().trim().min(1, 'Solution / type is required.').max(60),
+  description: z.string().trim().min(1, 'Description is required.').max(500),
+  audience: z.string().trim().min(1).max(120).default('Business & IT leaders'),
+  channel: z.string().trim().min(1).max(120).default('Webinar + email'),
+  prepTime: z.string().trim().min(1).max(60).default('2–3 weeks'),
+  market: z.string().trim().min(1).max(80).default('UK / English'),
+  version: z.string().trim().min(1).max(20).default('1.0'),
+  expiry: z.string().trim().min(1).max(60).default('31 December 2026'),
+  assets: z.array(KitAsset).min(1, 'Include at least one kit asset.'),
+});
+
+async function uniqueKitSlug(title: string) {
+  const base = slugify(title);
+  let candidate = base;
+  let n = 2;
+  while (await db.maybe('SELECT id FROM campaign_kits WHERE slug = $1', [candidate])) {
+    candidate = `${base}-${n++}`;
+  }
+  return candidate;
+}
+
+adminRoutes.get('/kits', ...admin, () =>
+  db.many(
+    `SELECT k.*,
+            (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id)::int AS funding_count,
+            (SELECT COUNT(*) FROM kit_customisations kc WHERE kc.kit_id = k.id)::int AS customisation_count
+       FROM campaign_kits k ORDER BY k.code, k.id`,
+  ),
+);
+
+adminRoutes.get('/kits/:id', ...admin, async (ctx) => {
+  const k = await db.maybe(
+    `SELECT k.*,
+            (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id)::int AS funding_count
+       FROM campaign_kits k WHERE k.id = $1`,
+    [ctx.param('id')],
+  );
+  if (!k) throw notFound('Campaign kit not found.');
+  return k;
+});
+
+adminRoutes.post('/kits', ...admin, async (ctx) => {
+  const b = KitBody.parse(await ctx.json());
+  const slug = await uniqueKitSlug(b.title);
+  const next = (await db.one(`SELECT COALESCE(MAX(CAST(NULLIF(regexp_replace(code, '[^0-9]', '', 'g'), '') AS INTEGER)), 0) + 1 AS n FROM campaign_kits`)).n;
+  const code = String(next).padStart(2, '0');
+  const kit = await db.one(
+    `INSERT INTO campaign_kits (slug, code, title, type, description, audience, channel, prep_time, market, version, expiry, assets)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb) RETURNING *`,
+    [slug, code, b.title, b.type, b.description, b.audience, b.channel, b.prepTime, b.market, b.version, b.expiry, JSON.stringify(b.assets)],
+  );
+  await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: kit.id, action: 'Kit created', note: b.title });
+  ctx.status = 201;
+  return kit;
+});
+
+adminRoutes.put('/kits/:id', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const existing = await db.maybe('SELECT id FROM campaign_kits WHERE id = $1', [id]);
+  if (!existing) throw notFound('Campaign kit not found.');
+  const b = KitBody.parse(await ctx.json());
+  await db.run(
+    `UPDATE campaign_kits
+        SET title=$1, type=$2, description=$3, audience=$4, channel=$5, prep_time=$6, market=$7, version=$8, expiry=$9, assets=$10::jsonb
+      WHERE id=$11`,
+    [b.title, b.type, b.description, b.audience, b.channel, b.prepTime, b.market, b.version, b.expiry, JSON.stringify(b.assets), id],
+  );
+  await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: id, action: 'Kit updated', note: b.title });
+  return { ok: true };
+});
+
+adminRoutes.post('/kits/:id/archive', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const kit = await db.maybe('SELECT title FROM campaign_kits WHERE id = $1', [id]);
+  if (!kit) throw notFound('Campaign kit not found.');
+  const { archived } = z.object({ archived: z.boolean() }).parse(await ctx.json());
+  await db.run('UPDATE campaign_kits SET archived = $1 WHERE id = $2', [archived, id]);
+  await audit({
+    userId: ctx.me.id,
+    tenantId: await defaultTenantId(),
+    entity: 'kit',
+    entityId: id,
+    action: archived ? 'Kit archived' : 'Kit restored',
+    note: kit.title,
+  });
+  return { ok: true, archived };
+});
+
+adminRoutes.delete('/kits/:id', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const kit = await db.maybe('SELECT title FROM campaign_kits WHERE id = $1', [id]);
+  if (!kit) throw notFound('Campaign kit not found.');
+  const used = (await db.one('SELECT COUNT(*)::int AS n FROM funding_requests WHERE kit_id = $1', [id])).n as number;
+  if (used > 0) {
+    throw badRequest(`Cannot delete kit used by ${used} funding request(s).`);
+  }
+  await db.tx(async (tx) => {
+    await tx.run('DELETE FROM kit_customisations WHERE kit_id = $1', [id]);
+    await tx.run('DELETE FROM campaign_kits WHERE id = $1', [id]);
+  });
+  await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: id, action: 'Kit deleted', note: kit.title });
+  return { ok: true };
+});
