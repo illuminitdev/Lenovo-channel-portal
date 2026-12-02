@@ -24,14 +24,19 @@ export default async function BenefitsPage({ searchParams }: { searchParams: Pro
               <span className="badge">{b.segment === 'All' ? 'All partners' : `${b.segment} partners`}</span>
               <h3>{b.name}</h3>
               <p>{b.description}</p>
-              <span className="muted small">{b.limitText}</span>
+              <span className="muted small">
+                {b.limitText}
+                {b.quarterlyLimit !== null && ` · ${b.usedThisQuarter}/${b.quarterlyLimit} used in ${data.quarter}`}
+              </span>
             </div>
-            {b.eligible ? (
+            {!b.eligible ? (
+              <span className="cardfoot muted">Not available for your segment</span>
+            ) : b.limitReached ? (
+              <span className="cardfoot muted">Quarterly limit reached ({data.quarter})</span>
+            ) : (
               <Link className="cardfoot" href={`/benefits/${b.id}/request`}>
                 Request {b.name.toLowerCase()} <span>→</span>
               </Link>
-            ) : (
-              <span className="cardfoot muted">Not available for your segment</span>
             )}
           </article>
         ))}
@@ -47,6 +52,7 @@ export default async function BenefitsPage({ searchParams }: { searchParams: Pro
                 <th>Benefit</th>
                 <th>Requested</th>
                 <th>Status</th>
+                <th>Schedule &amp; link</th>
                 <th>Note</th>
               </tr>
             </thead>
@@ -57,16 +63,37 @@ export default async function BenefitsPage({ searchParams }: { searchParams: Pro
                     {r.benefit}
                     <small>{r.note}</small>
                   </td>
-                  <td>{dateLabel(r.createdAt)}</td>
+                  <td>
+                    {dateLabel(r.createdAt)}
+                    <small>{r.quarter}</small>
+                  </td>
                   <td>
                     <Badge>{r.status}</Badge>
+                  </td>
+                  <td>
+                    {r.scheduledDate || r.meetingLink ? (
+                      <div>
+                        {r.scheduledDate && <strong>{dateLabel(r.scheduledDate)}</strong>}
+                        {r.meetingLink && (
+                          <small>
+                            <a href={r.meetingLink} target="_blank" rel="noreferrer">
+                              Join / view link →
+                            </a>
+                          </small>
+                        )}
+                      </div>
+                    ) : r.completedAt ? (
+                      <span className="muted">Completed {dateLabel(r.completedAt)}</span>
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td>{r.decisionNote ?? '—'}</td>
                 </tr>
               ))}
               {!data.requests.length && (
                 <tr>
-                  <td colSpan={4} className="muted">
+                  <td colSpan={5} className="muted">
                     No requests yet.
                   </td>
                 </tr>

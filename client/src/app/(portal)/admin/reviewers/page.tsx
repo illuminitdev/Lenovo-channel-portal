@@ -6,7 +6,7 @@ import { Badge, FilterBar, Flash, Metric, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { createUser } from '@/lib/actions';
-import { QuickAddReviewerForm, type AdminUser } from '../shared';
+import { QuickAddReviewerForm, type AdminUser, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Programme reviewers' };
 
@@ -19,11 +19,14 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
   const q = (params.q ?? '').toLowerCase();
   const status = params.status ?? '';
 
-  const allUsers = await apiGet<AdminUser[]>('/admin/users');
+  const [allUsers, workspaces] = await Promise.all([
+    apiGet<AdminUser[]>('/admin/users'),
+    apiGet<AdminWorkspace[]>('/admin/workspaces'),
+  ]);
   const reviewers = allUsers.filter((u) => u.role === 'REVIEWER');
   const filtered = reviewers.filter(
     (u) =>
-      `${u.name} ${u.email}`.toLowerCase().includes(q) &&
+      `${u.name} ${u.email} ${u.tenant?.name ?? ''}`.toLowerCase().includes(q) &&
       (!status || (status === 'active' ? u.active : !u.active)),
   );
 
@@ -37,14 +40,14 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
       <PageHead
         role={me.role}
         title="Programme reviewers"
-        sub="Manage Lenovo internal programme reviewers who audit and approve funding allocations, creative assets, and payment claims."
+        sub="Manage internal programme reviewers who audit and approve funding allocations, creative assets, and payment claims."
         action={
           <ModalTrigger
             label="＋ Add reviewer"
             title="Add a programme reviewer"
             sub="Provision a reviewer account with access to the review queue and decision tools."
           >
-            <QuickAddReviewerForm action={createUser} />
+            <QuickAddReviewerForm action={createUser} workspaces={workspaces} />
           </ModalTrigger>
         }
       />

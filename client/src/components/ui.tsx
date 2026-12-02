@@ -12,7 +12,7 @@ export function Badge({ children }: { children: string }) {
     ? 'red'
     : /Approved|Complete|Ready|Recorded|Paid|Attached|Active|reported/i.test(t)
       ? 'green'
-      : /Submitted|review|progress|Started/i.test(t)
+      : /Submitted|Scheduled|review|progress|Started/i.test(t)
         ? 'blue'
         : /Changes|Missing|Required|Pending|Invited|Deactivated/i.test(t)
           ? 'orange'
@@ -40,13 +40,11 @@ export function PageHead({
 }) {
   const defaultEyebrow =
     eyebrow ??
-    (role === 'PLATFORM_ADMIN'
-      ? 'Platform administration'
-      : role === 'REVIEWER'
-        ? 'Programme review'
-        : role === 'ADMIN'
-          ? 'Tenant administration'
-          : 'Partner workspace');
+    (role === 'REVIEWER'
+      ? 'Programme review'
+      : role === 'ADMIN'
+        ? 'Lenovo administration'
+        : 'Partner workspace');
 
   return (
     <div className="pagetop">

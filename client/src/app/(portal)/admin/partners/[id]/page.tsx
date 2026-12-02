@@ -7,7 +7,7 @@ import { requireUser } from '@/lib/session';
 import { Badge, Kv, PageHead } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
-import { PartnerForm, QuickAddPartnerUserForm, type AdminPartner } from '../../shared';
+import { PartnerForm, QuickAddPartnerUserForm, type AdminPartner, type AdminWorkspace } from '../../shared';
 
 export const metadata = { title: 'Manage organisation' };
 
@@ -15,7 +15,10 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
   const me = await requireUser('ADMIN');
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
-  const partner = await apiGet<AdminPartner>(`/admin/partners/${id}`);
+  const [partner, workspaces] = await Promise.all([
+    apiGet<AdminPartner>(`/admin/partners/${id}`),
+    apiGet<AdminWorkspace[]>('/admin/workspaces'),
+  ]);
   const users = partner.users ?? [];
 
   return (
@@ -26,7 +29,7 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
       <PageHead
         role={me.role}
         title={partner.name}
-        sub={`${partner.code} · ${partner.focus} · Programme owner: ${partner.owner}`}
+        sub={`${partner.code} · ${partner.focus}${partner.tenantName ? ` · ${partner.tenantName}` : ''} · Programme owner: ${partner.owner}`}
         action={<Badge>{partner.status}</Badge>}
       />
 
@@ -35,7 +38,7 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
           <section className="panel">
             <h2>Organisation details</h2>
             <p className="muted small">Update profile, tier segment, solution focus and annual MDF budget.</p>
-            <PartnerForm action={updatePartner.bind(null, partner.id)} partner={partner} />
+            <PartnerForm action={updatePartner.bind(null, partner.id)} partner={partner} workspaces={workspaces} />
           </section>
         </div>
 
@@ -48,7 +51,7 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
                 title={`Add user to ${partner.name}`}
                 sub={`Create a partner marketer account tied to ${partner.name}.`}
               >
-                <QuickAddPartnerUserForm partnerId={partner.id} action={createUser} />
+                <QuickAddPartnerUserForm partnerId={partner.id} tenantId={partner.tenantId} action={createUser} />
               </ModalTrigger>
             </div>
             <p className="muted small">Team members who can sign in and request funding for {partner.name}.</p>

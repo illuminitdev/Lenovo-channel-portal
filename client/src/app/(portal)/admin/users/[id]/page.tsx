@@ -6,7 +6,7 @@ import { dateLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, Kv, PageHead } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/forms';
-import { ROLE_LABELS, UserForm, type AdminPartner, type AdminUser } from '../../shared';
+import { ROLE_LABELS, UserForm, type AdminPartner, type AdminUser, type AdminWorkspace } from '../../shared';
 
 export const metadata = { title: 'Manage user' };
 
@@ -14,7 +14,11 @@ export default async function ManageUserPage({ params }: { params: Promise<{ id:
   const me = await requireUser('ADMIN');
   const id = Number((await params).id);
   if (!Number.isInteger(id)) notFound();
-  const [user, partners] = await Promise.all([apiGet<AdminUser>(`/admin/users/${id}`), apiGet<AdminPartner[]>('/admin/partners')]);
+  const [user, partners, workspaces] = await Promise.all([
+    apiGet<AdminUser>(`/admin/users/${id}`),
+    apiGet<AdminPartner[]>('/admin/partners'),
+    apiGet<AdminWorkspace[]>('/admin/workspaces'),
+  ]);
   const isSelf = user.id === me.id;
 
   return (
@@ -26,7 +30,7 @@ export default async function ManageUserPage({ params }: { params: Promise<{ id:
       <div className="grid">
         <section className="panel">
           <h2>Account details</h2>
-          <UserForm action={updateUser.bind(null, user.id, isSelf)} user={user} partners={partners} isSelf={isSelf} />
+          <UserForm action={updateUser.bind(null, user.id, isSelf)} user={user} partners={partners} workspaces={workspaces} isSelf={isSelf} />
         </section>
         <div>
           <section className="panel">

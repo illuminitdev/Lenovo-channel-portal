@@ -193,12 +193,12 @@ const ClaimBody = z.object({
   submit: z.boolean().default(false),
 });
 
-function claimProblem(c: NonNullable<FundingOut['campaign']>, amount: number, attested: boolean, tenantId: number) {
+function claimProblem(c: NonNullable<FundingOut['campaign']>, amount: number, attested: boolean, tenantId: number, partnerId: number) {
   const limit = c.claim!.limit;
   if (!c.assetsApproved) return 'The current campaign asset version must be approved.';
   if (!c.resultsReady) return 'Complete all mandatory campaign performance metrics.';
   if (!c.evidenceComplete) return 'Attach delivery evidence, a performance report and invoices.';
-  if (amount > limit) return `Claim must be within ${gbp(limit)} (${settings(tenantId).contributionPercent}% of eligible spend, capped at approved funding).`;
+  if (amount > limit) return `Claim must be within ${gbp(limit)} (${settings(tenantId, partnerId).contributionPercent}% of eligible spend, capped at approved funding).`;
   if (!attested) return 'Confirm the claim declaration.';
   return '';
 }
@@ -208,7 +208,7 @@ campaignRoutes.put('/:fid/claim', auth, role('PARTNER'), async (ctx) => {
   if (isLocked(claim.status)) throw conflict(`Claim ${claim.code} is ${claim.status.toLowerCase()}.`);
   const body = ClaimBody.parse(await ctx.json());
   if (body.submit) {
-    const problem = claimProblem(c, body.amount, body.attested, f.tenantId);
+    const problem = claimProblem(c, body.amount, body.attested, f.tenantId, f.partnerId);
     if (problem) throw badRequest(problem);
   } else if (body.amount > claim.limit) {
     throw badRequest(`Claim must be within ${gbp(claim.limit)}.`);
@@ -241,7 +241,7 @@ campaignRoutes.post('/:fid/claim/decision', auth, role('REVIEWER'), async (ctx) 
   if (decision === 'Approved') {
     await db.run(`INSERT INTO points_entries (partner_id, kind, points, reason, status) VALUES ($1, 'earn', $2, $3, 'Approved')`, [
       f.partnerId,
-      settings(f.tenantId).pointsPerApprovedClaim,
+      settings(f.tenantId, f.partnerId).pointsPerApprovedClaim,
       `Approved claim ${claim.code}`,
     ]);
   }
