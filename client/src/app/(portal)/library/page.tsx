@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { apiGet } from '@/lib/api';
 import { requireUser } from '@/lib/session';
 import type { Kit } from '@/lib/types';
-import { Crumbs, FilterBar, PageHead } from '@/components/ui';
+import { Badge, Crumbs, FilterBar, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 
 export const metadata = { title: 'Campaign library' };
@@ -29,7 +29,10 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
               <b>{kit.code}</b>
             </div>
             <div className="cardbody">
-              <span className="badge">Campaign kit</span>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <span className="badge">Campaign kit</span>
+                {kit.inUse && <Badge>In use</Badge>}
+              </div>
               <h3>{kit.title}</h3>
               <p>{kit.description}</p>
               <span className="muted small">

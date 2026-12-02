@@ -120,7 +120,7 @@ export async function seed() {
         hint: 'Kits are built for commercial decision-makers. Try again.',
       },
       {
-        title: 'Customise without breaking brand rules',
+        title: 'Use approved messaging',
         minutes: 5,
         body: 'Brand elements, product claims and disclaimers are locked. You can change only the permitted partner fields.',
         checks: ['Keep the approved headline and claims.', 'Add only your partner details and call to action.', 'Check links before export.'],
@@ -133,7 +133,7 @@ export async function seed() {
         hint: 'Only partner details and the call to action are editable. Try again.',
       },
       {
-        title: 'From campaign kit to customer conversation',
+        title: 'Campaign execution essentials',
         minutes: 6,
         body: 'Define the audience and the problem you want to explore. Adapt only permitted fields and confirm your call to action before exporting the kit.',
         checks: [

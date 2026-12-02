@@ -37,3 +37,13 @@ export async function saveUploads(form: FormData): Promise<Saved[]> {
   }
   return saved;
 }
+
+/** Saves an optional single file from a multipart form field. */
+export async function saveOptionalSingleUpload(form: FormData, field = 'file'): Promise<Saved | null> {
+  const f = form.get(field);
+  if (!f || typeof f === 'string' || f.size === 0) return null;
+  if (f.size > MAX_FILE_BYTES) throw badRequest('Maximum 25 MB per file.');
+  const storedAs = crypto.randomUUID() + path.extname(f.name).slice(0, 12).replace(/[^.a-zA-Z0-9]/g, '');
+  await fs.promises.writeFile(filePath(storedAs), Buffer.from(await f.arrayBuffer()));
+  return { name: f.name.slice(0, 200), storedAs, size: f.size, mime: f.type || 'application/octet-stream' };
+}

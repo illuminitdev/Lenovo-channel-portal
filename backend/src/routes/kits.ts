@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { db } from '../db';
-import { auth, ownPartnerId, role } from '../auth';
+import { auth, ownPartnerId, ownTenantId, role } from '../auth';
 import { conflict, notFound, sendDownload } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
@@ -14,15 +14,41 @@ const kitBySlug = async (slug: string) => {
   return kit;
 };
 
-kitRoutes.get('/', auth, () => db.many('SELECT * FROM campaign_kits ORDER BY code'));
+kitRoutes.get('/', auth, (ctx) => {
+  const isPartner = ctx.me.role === 'PARTNER' && ctx.me.partnerId;
+  if (isPartner) {
+    return db.many(
+      `SELECT k.*,
+              (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id AND f.partner_id = $1 AND f.status <> 'Rejected')::int AS funding_count,
+              EXISTS (SELECT 1 FROM funding_requests f WHERE f.kit_id = k.id AND f.partner_id = $1 AND f.status <> 'Rejected') AS in_use
+         FROM campaign_kits k WHERE NOT k.archived ORDER BY k.code`,
+      [ctx.me.partnerId],
+    );
+  }
+  return db.many(
+    `SELECT k.*,
+            (SELECT COUNT(*) FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE f.kit_id = k.id AND p.tenant_id = $1 AND f.status <> 'Rejected')::int AS funding_count,
+            EXISTS (SELECT 1 FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE f.kit_id = k.id AND p.tenant_id = $1 AND f.status <> 'Rejected') AS in_use
+       FROM campaign_kits k WHERE NOT k.archived ORDER BY k.code`,
+    [ownTenantId(ctx.me)],
+  );
+});
 
 kitRoutes.get('/:slug', auth, async (ctx) => {
   const kit = await kitBySlug(ctx.params.slug);
   const partnerId = ctx.me.partnerId;
-  const customisation = partnerId
-    ? (await db.maybe('SELECT company, contact_email, cta, url, updated_at FROM kit_customisations WHERE kit_id = $1 AND partner_id = $2', [kit.id, partnerId])) ?? null
-    : null;
-  return { kit, customisation };
+  const [customisation, usedRow] = await Promise.all([
+    partnerId
+      ? db.maybe('SELECT company, contact_email, cta, url, updated_at FROM kit_customisations WHERE kit_id = $1 AND partner_id = $2', [kit.id, partnerId])
+      : null,
+    partnerId
+      ? db.one<{ inUse: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM funding_requests WHERE kit_id = $1 AND partner_id = $2 AND status <> 'Rejected') AS in_use`,
+          [kit.id, partnerId],
+        )
+      : { inUse: false },
+  ]);
+  return { kit: { ...kit, inUse: usedRow.inUse }, customisation: customisation ?? null };
 });
 
 const CustomBody = z.object({
