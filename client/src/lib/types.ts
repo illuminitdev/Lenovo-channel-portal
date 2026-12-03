@@ -172,6 +172,7 @@ export interface Report {
     type: string;
     amount: number;
     readiness: number;
+    steps: { label: string; done: boolean }[];
     resultsReady: boolean;
     metrics: { label: string; value: number | string | null }[];
     actualSpend: number | null;

@@ -1,7 +1,15 @@
 export const money = (n: number | null | undefined) =>
   '£' + Number(n ?? 0).toLocaleString('en-GB', { maximumFractionDigits: 2 });
 
-export const quarterLabel = (q: string) => q.replace(/(\d{4})-Q(\d)/, 'Q$2 $1');
+const QUARTER_MONTHS: Record<string, string> = {
+  '1': 'Jan–Mar',
+  '2': 'Apr–Jun',
+  '3': 'Jul–Sep',
+  '4': 'Oct–Dec',
+};
+
+export const quarterLabel = (q: string) =>
+  q.replace(/(\d{4})-Q(\d)/, (_, year, num) => `Q${num} ${year} (${QUARTER_MONTHS[num] ?? ''})`);
 
 export const QUARTERS = ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4'];
 

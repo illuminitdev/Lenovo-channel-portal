@@ -95,6 +95,16 @@ authRoutes.get('/workspaces', async () =>
   db.many(`SELECT id, name FROM tenants WHERE status = 'Active' ORDER BY name`),
 );
 
+authRoutes.get('/companies', async () =>
+  db.many(
+    `SELECT p.id, p.name
+       FROM partners p
+       JOIN tenants t ON t.id = p.tenant_id
+      WHERE t.status = 'Active' AND p.status IN ('Active', 'Invited')
+      ORDER BY p.name`,
+  ),
+);
+
 const RegisterBody = z.object({
   name: z.string().trim().min(1, 'Full name is required.').max(80),
   email: z.string().trim().toLowerCase().email('Enter a valid email address.'),

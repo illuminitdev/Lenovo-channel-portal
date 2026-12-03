@@ -46,7 +46,13 @@ async function buildReport(ctx: Ctx) {
       .filter((r) => r.campaign)
       .map((r) => {
         const c = r.campaign!;
-        const steps = [c.assetsApproved, c.resultsReady, c.evidenceComplete, ['Submitted', 'Approved'].includes(c.claim?.status ?? '')];
+        const steps = [
+          { label: 'Request funding', done: r.status !== 'Draft' },
+          { label: 'Funding approval', done: r.status === 'Approved' },
+          { label: 'Run campaign', done: c.assetsApproved },
+          { label: 'Performance & POE', done: c.resultsReady && c.evidenceComplete },
+          { label: 'Claim', done: ['Submitted', 'Approved'].includes(c.claim?.status ?? '') },
+        ];
         return {
           id: r.id,
           code: r.code,
@@ -55,7 +61,8 @@ async function buildReport(ctx: Ctx) {
           quarter: r.quarter,
           type: r.type,
           amount: r.amount,
-          readiness: Math.round((steps.filter(Boolean).length / steps.length) * 100),
+          readiness: Math.round((steps.filter((s) => s.done).length / steps.length) * 100),
+          steps,
           resultsReady: c.resultsReady,
           metrics: c.metricFields.map(([k, label]) => ({ label, value: c.metrics[k] ?? null })),
           actualSpend: c.actualSpend,

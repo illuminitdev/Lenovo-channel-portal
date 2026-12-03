@@ -2,7 +2,8 @@ import { apiGet } from '@/lib/api';
 import { money, quarterLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import type { Report } from '@/lib/types';
-import { Badge, Crumbs, FilterBar, Metric, Note, PageHead, Progress } from '@/components/ui';
+import { Badge, Crumbs, FilterBar, Metric, Note, PageHead } from '@/components/ui';
+import { ReadinessRow } from './ReadinessRow';
 
 export const metadata = { title: 'Reports' };
 
@@ -91,15 +92,9 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
       <section className="panel">
         <h2>Campaign readiness</h2>
-        <p className="muted small">Share of steps done: assets approved, results recorded, evidence complete, claim submitted.</p>
+        <p className="muted small">Progress across the 5 campaign steps: request funding, funding approval, run campaign, performance &amp; POE, and claim.</p>
         {r.campaigns.map((c) => (
-          <div key={c.id} className="readiness-row">
-            <div className="kv">
-              <strong>{c.title}</strong>
-              <span>{c.readiness}%</span>
-            </div>
-            <Progress value={c.readiness} />
-          </div>
+          <ReadinessRow key={c.id} id={c.id} title={c.title} readiness={c.readiness} steps={c.steps} />
         ))}
       </section>
       <Note>Pipeline, revenue attribution and currency conversion are outside this portal’s scope.</Note>
