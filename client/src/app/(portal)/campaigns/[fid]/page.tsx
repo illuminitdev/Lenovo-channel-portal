@@ -9,6 +9,17 @@ export default async function CampaignIndex({ params }: { params: Promise<{ fid:
   const fid = Number((await params).fid);
   if (!Number.isInteger(fid)) notFound();
   const { item } = await apiGet<{ item: Funding }>(`/funding/${fid}`);
-  const step = item.status !== 'Approved' ? (item.status === 'Draft' ? 1 : 2) : !item.campaign || !item.campaign.assetsApproved ? 3 : 4;
+  const c = item.campaign;
+  const hasClaim = !!c?.claim && c.claim.status !== 'Draft';
+  const step =
+    item.status !== 'Approved'
+      ? item.status === 'Draft'
+        ? 1
+        : 2
+      : !c || !c.assetsApproved
+        ? 3
+        : hasClaim || (c.resultsReady && c.evidenceComplete)
+          ? 5
+          : 4;
   redirect(`/campaigns/${fid}/${step}`);
 }
