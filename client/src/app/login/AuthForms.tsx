@@ -4,11 +4,20 @@ import { useState } from 'react';
 import { login, registerAccount } from '@/lib/actions';
 import { ActionForm, Submit } from '@/components/forms';
 import { PasswordInput } from '@/components/PasswordInput';
-import { DemoCredentials } from '@/components/DemoCredentials';
 
-export function AuthForms({ productName, programmeName }: { productName: string; programmeName: string }) {
+export function AuthForms({
+  productName,
+  programmeName,
+  companies = [],
+}: {
+  productName: string;
+  programmeName: string;
+  companies?: string[];
+}) {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [role, setRole] = useState<'PARTNER' | 'REVIEWER'>('PARTNER');
+  const [companyChoice, setCompanyChoice] = useState<string>(companies[0] ?? '__other__');
+  const isOtherCompany = companyChoice === '__other__';
 
   if (mode === 'signup') {
     return (
@@ -33,10 +42,39 @@ export function AuthForms({ productName, programmeName }: { productName: string;
             </select>
           </div>
           {role === 'PARTNER' && (
-            <div className="field">
-              <label htmlFor="signup-company">Company</label>
-              <input id="signup-company" name="company" type="text" autoComplete="organization" required maxLength={80} placeholder="Acme Ltd" />
-            </div>
+            <>
+              <div className="field">
+                <label htmlFor="signup-company">Company</label>
+                <select
+                  id="signup-company"
+                  name={isOtherCompany ? undefined : 'company'}
+                  value={companyChoice}
+                  onChange={(e) => setCompanyChoice(e.target.value)}
+                  required={!isOtherCompany}
+                >
+                  {companies.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                  <option value="__other__">Other</option>
+                </select>
+              </div>
+              {isOtherCompany && (
+                <div className="field">
+                  <label htmlFor="signup-company-other">Company name</label>
+                  <input
+                    id="signup-company-other"
+                    name="company"
+                    type="text"
+                    autoComplete="organization"
+                    required
+                    maxLength={80}
+                    placeholder="Acme Ltd"
+                  />
+                </div>
+              )}
+            </>
           )}
           <div className="field">
             <label htmlFor="signup-password">Password</label>
@@ -82,7 +120,6 @@ export function AuthForms({ productName, programmeName }: { productName: string;
           Create account
         </button>
       </p>
-      <DemoCredentials />
     </div>
   );
 }

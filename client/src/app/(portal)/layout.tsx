@@ -6,6 +6,7 @@ import { brand } from '@/lib/brand';
 import { homeFor, requireUser } from '@/lib/session';
 import { SideNav } from '@/components/SideNav';
 import { NotificationBell } from '@/components/NotificationBell';
+import { TableRowLinks } from '@/components/TableRowLinks';
 
 const ROLE_LABEL = {
   PARTNER: 'Partner marketer',
@@ -64,6 +65,7 @@ export default async function PortalLayout({ children }: { children: React.React
         </div>
       </aside>
       <main id="main">{children}</main>
+      <TableRowLinks />
     </div>
   );
 }

@@ -317,8 +317,11 @@ function ReviewerOverview({ items, quarter, q }: { items: Funding[]; quarter: st
   return (
     <div className="overview">
       <div className="ov-top">
-        <h1 className="visually-hidden">Programme overview</h1>
-        <span />
+        <div>
+          <p className="eyebrow brand-eyebrow">Programme review</p>
+          <h1>Overview</h1>
+          <p className="sub">Funding, assets, claims and payouts across partners.</p>
+        </div>
         <div className="ov-tools">
           <FilterBar action="/" quarter={quarter} />
           <Link className="btn" href="/review">
