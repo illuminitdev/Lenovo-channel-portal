@@ -28,6 +28,7 @@ export default async function AdminLibraryPage({ searchParams }: { searchParams:
   );
   const totalFunding = all.reduce((sum, k) => sum + (k.fundingCount ?? 0), 0);
   const totalCustomisations = all.reduce((sum, k) => sum + (k.customisationCount ?? 0), 0);
+  const totalExports = all.reduce((sum, k) => sum + (k.exportCount ?? 0), 0);
 
   return (
     <>
@@ -45,6 +46,7 @@ export default async function AdminLibraryPage({ searchParams }: { searchParams:
       <div className="metrics">
         <Metric label="Total kits" value={all.length} note="Available in partner library" />
         <Metric label="Partner customisations" value={totalCustomisations} note="Saved by partner organisations" />
+        <Metric label="Kit downloads & exports" value={totalExports} note="Master files & co-branded PDFs" />
         <Metric label="Linked funding requests" value={totalFunding} note="Campaigns using these kits" />
       </div>
 
@@ -86,7 +88,7 @@ export default async function AdminLibraryPage({ searchParams }: { searchParams:
               <h3>{kit.title}</h3>
               <p>{kit.description}</p>
               <span className="muted small">
-                {kit.assets.length} assets · {kit.market} · v{kit.version}
+                {kit.assets.length} assets · {kit.exportCount ?? 0} exports · {kit.market} · v{kit.version}
               </span>
             </div>
             <Link className="cardfoot" href={`/admin/library/${kit.id}`}>

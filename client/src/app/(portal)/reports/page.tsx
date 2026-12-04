@@ -1,5 +1,5 @@
 import { apiGet } from '@/lib/api';
-import { money, quarterLabel } from '@/lib/format';
+import { dateLabel, money, quarterLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import type { Report } from '@/lib/types';
 import { Badge, Crumbs, FilterBar, Metric, Note, PageHead } from '@/components/ui';
@@ -97,6 +97,45 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           <ReadinessRow key={c.id} id={c.id} title={c.title} readiness={c.readiness} steps={c.steps} />
         ))}
       </section>
+
+      {isReviewer && (
+        <section className="panel flush">
+          <div className="panelhead">
+            <h2>Campaign kit usage</h2>
+            <span className="muted small">Downloads &amp; co-branded exports</span>
+          </div>
+          <div className="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Kit</th>
+                  <th>Exports / downloads</th>
+                  <th>Last exported</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.kitUsage.map((k) => (
+                  <tr key={k.id}>
+                    <td>
+                      <strong>{k.title}</strong>
+                      <small>{k.code}</small>
+                    </td>
+                    <td>{k.exports}</td>
+                    <td>{dateLabel(k.lastExportedAt)}</td>
+                  </tr>
+                ))}
+                {!r.kitUsage.length && (
+                  <tr>
+                    <td colSpan={3} className="muted">
+                      No campaign kit downloads or exports recorded yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <Note>Pipeline, revenue attribution and currency conversion are outside this portal’s scope.</Note>
     </>
   );

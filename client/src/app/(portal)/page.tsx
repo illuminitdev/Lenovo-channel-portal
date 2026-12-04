@@ -52,7 +52,7 @@ function PartnerOverview({
   const tasks = items.map((f) => ({ f, step: nextStep(f) })).filter((t) => t.step);
   const lead = tasks[0];
   const done = modules.filter((m) => m.completed).length;
-  const assetCampaign = items.find((f) => f.campaign) ?? allItems.find((f) => f.campaign);
+  const pendingAssetCampaigns = (items.length ? items : allItems).filter((f) => f.campaign && !f.campaign.assetsApproved);
 
   return (
     <div className="overview">
@@ -235,30 +235,33 @@ function PartnerOverview({
         </div>
       </div>
 
+      {pendingAssetCampaigns.map((f) => (
+        <div key={f.id} className="callout-card">
+          <div className="callout-content">
+            <span className="eyebrow muted-eyebrow">CAMPAIGN ASSET APPROVAL</span>
+            <div className="callout-meta">
+              <strong>{f.title}</strong>
+              <Badge>{f.campaign!.assetStatus}</Badge>
+              <span className="muted small">
+                Version {f.campaign!.assetVersion} · {f.campaign!.assets.length} file(s)
+              </span>
+            </div>
+            <p className="muted small">
+              Submit final creative for review before submitting the claim. Changes to approved files require a new approval.
+            </p>
+          </div>
+          <Link className="btn secondary callout-btn" href={`/campaigns/${f.id}/3`}>
+            Manage asset approval →
+          </Link>
+        </div>
+      ))}
+
       <footer className="page-footer">
         <span>
           {brand.name} {brand.programme.toLowerCase()} · {brand.market} · {brand.currency}
         </span>
-        <span>Sample data · Session-only preview</span>
+        <span>{brand.product}</span>
       </footer>
-
-      <div className="callout-card">
-        <div className="callout-content">
-          <span className="eyebrow muted-eyebrow">CAMPAIGN ASSET APPROVAL</span>
-          <div className="callout-meta">
-            <Badge>{assetCampaign?.campaign?.assetStatus ?? 'Draft'}</Badge>
-            <span className="muted small">
-              Version {assetCampaign?.campaign?.assetVersion ?? 1} · {assetCampaign?.campaign?.assets?.length ?? 0} file(s)
-            </span>
-          </div>
-          <p className="muted small">
-            Submit final creative for review before submitting the claim. Changes to approved files require a new approval.
-          </p>
-        </div>
-        <Link className="btn secondary callout-btn" href={assetCampaign ? `/campaigns/${assetCampaign.id}/3` : '/campaigns'}>
-          Manage asset approval →
-        </Link>
-      </div>
     </div>
   );
 }

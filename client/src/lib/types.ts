@@ -113,7 +113,7 @@ export interface Kit {
   market: string;
   version: string;
   expiry: string;
-  assets: { name: string; detail: string; customisable: boolean }[];
+  assets: { name: string; detail: string; customisable: boolean; fileId?: string; fileName?: string; fileMime?: string; fileSize?: number }[];
   inUse?: boolean;
   fundingCount?: number;
 }
@@ -163,6 +163,13 @@ export interface Report {
     claimsApproved: number;
     paid: number;
   };
+  kitUsage: {
+    id: number;
+    code: string;
+    title: string;
+    exports: number;
+    lastExportedAt: string;
+  }[];
   campaigns: {
     id: number;
     code: string;

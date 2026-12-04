@@ -1,9 +1,11 @@
+import fs from 'fs/promises';
 import { z } from 'zod';
 import { db } from '../db';
 import { auth, ownPartnerId, ownTenantId, role } from '../auth';
 import { conflict, notFound, sendDownload } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
+import { filePath } from '../services/files';
 import { brandName } from '../services/poeExport';
 
 export const kitRoutes = new Router();
@@ -70,26 +72,135 @@ kitRoutes.put('/:slug/customisation', auth, role('PARTNER'), async (ctx) => {
   return { ok: true };
 });
 
-/** Exports the customised campaign copy as a text file. Counts towards reporting. */
+function buildCoBrandedPdf(
+  brand: string,
+  kitTitle: string,
+  company: string,
+  contactEmail: string,
+  cta: string,
+  url: string,
+  description: string,
+  meta: string,
+): Buffer {
+  const esc = (s: string) => s.replace(/[^\x20-\x7e]/g, ' ').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  // Wrap description into ~78-char lines
+  const words = description.split(/\s+/);
+  const descLines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    if ((cur + ' ' + w).trim().length > 78) {
+      if (cur) descLines.push(cur);
+      cur = w;
+    } else {
+      cur = (cur + ' ' + w).trim();
+    }
+  }
+  if (cur) descLines.push(cur);
+
+  const ops: string[] = [
+    // Lenovo red top bar
+    '0.886 0.137 0.102 rg',
+    '0 774 612 18 re f',
+    // Light grey partner callout card
+    '0.961 0.961 0.969 rg',
+    '48 450 516 140 re f',
+    // Red CTA button box
+    '0.886 0.137 0.102 rg',
+    '64 472 220 30 re f',
+    // Brand eyebrow
+    'BT /F2 11 Tf 0.725 0.110 0.078 rg 48 738 Td (' + esc(`${brand.toUpperCase()}  |  CO-BRANDED CAMPAIGN BRIEF`) + ') Tj ET',
+    // Kit Title
+    'BT /F2 22 Tf 0.102 0.102 0.102 rg 48 704 Td (' + esc(kitTitle) + ') Tj ET',
+    // Partner subtitle
+    'BT /F1 12 Tf 0.35 0.35 0.35 rg 48 680 Td (' + esc(`Prepared for ${company}`) + ') Tj ET',
+    // Description lines
+    ...descLines.slice(0, 4).map((l, i) => `BT /F1 11 Tf 0.2 0.2 0.2 rg 48 ${642 - i * 16} Td (${esc(l)}) Tj ET`),
+    // Partner card content
+    'BT /F2 12 Tf 0.102 0.102 0.102 rg 64 566 Td (' + esc(`Partner: ${company}`) + ') Tj ET',
+    'BT /F1 11 Tf 0.25 0.25 0.25 rg 64 544 Td (' + esc(`Contact: ${contactEmail}`) + ') Tj ET',
+    'BT /F1 11 Tf 0.25 0.25 0.25 rg 64 524 Td (' + esc(`Landing page: ${url}`) + ') Tj ET',
+    // CTA button label (white on red)
+    'BT /F2 11 Tf 1 1 1 rg 76 483 Td (' + esc(cta) + ') Tj ET',
+    // Footer divider & meta
+    '0.88 0.88 0.90 rg 48 92 516 1 re f',
+    'BT /F1 9 Tf 0.45 0.45 0.45 rg 48 72 Td (' + esc(meta) + ') Tj ET',
+  ];
+
+  const stream = ops.join('\n');
+  const objs = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+  ];
+
+  let out = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const o of objs) {
+    offsets.push(Buffer.byteLength(out, 'utf8'));
+    out += o;
+  }
+  const xref = Buffer.byteLength(out, 'utf8');
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) out += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'utf8');
+}
+
+/** Downloads or previews an attached master asset file for a campaign kit. */
+kitRoutes.get('/:slug/assets/:index/file', auth, async (ctx) => {
+  const kit = await kitBySlug(ctx.params.slug);
+  const index = Number(ctx.params.index);
+  const assets = (kit.assets ?? []) as { name: string; fileId?: string; fileName?: string; fileMime?: string }[];
+  if (!Number.isInteger(index) || index < 0 || index >= assets.length) throw notFound('Kit asset not found.');
+  const asset = assets[index];
+  if (!asset.fileId || !asset.fileName) throw notFound('No master file attached to this asset.');
+
+  let data: Buffer;
+  try {
+    data = await fs.readFile(filePath(asset.fileId));
+  } catch {
+    throw notFound('Master file is missing from storage.');
+  }
+
+  const download = ctx.query.get('download') === '1';
+  if (download && ctx.me.role === 'PARTNER') {
+    await audit({ userId: ctx.me.id, tenantId: ctx.me.tenantId ?? undefined, entity: 'kit', entityId: kit.id, action: 'Exported', note: asset.name });
+  }
+  const mime = asset.fileMime || 'application/octet-stream';
+  if (download) {
+    sendDownload(ctx.res, data, asset.fileName, mime);
+  } else {
+    const safe = asset.fileName.replace(/["\r\n]/g, '_');
+    ctx.res.writeHead(200, {
+      'Content-Type': mime,
+      'Content-Length': data.length,
+      'Content-Disposition': `inline; filename="${safe.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(safe)}`,
+    });
+    ctx.res.end(data);
+  }
+  ctx.sent = true;
+});
+
+/** Exports the customised co-branded campaign brief as a PDF. Counts towards reporting. */
 kitRoutes.get('/:slug/export', auth, role('PARTNER'), async (ctx) => {
   const partnerId = ownPartnerId(ctx.me);
   const kit = await kitBySlug(ctx.params.slug);
   const custom = await db.maybe('SELECT * FROM kit_customisations WHERE kit_id = $1 AND partner_id = $2', [kit.id, partnerId]);
   if (!custom) throw conflict('Save your partner details before exporting.');
-  await audit({ userId: ctx.me.id, entity: 'kit', entityId: kit.id, action: 'Exported' });
-  const text = [
-    `${brandName.toUpperCase()} CAMPAIGN COPY`,
+  await audit({ userId: ctx.me.id, tenantId: ctx.me.tenantId ?? undefined, entity: 'kit', entityId: kit.id, action: 'Exported' });
+  const pdf = buildCoBrandedPdf(
+    brandName,
     kit.title,
-    '',
-    `Partner: ${custom.company}`,
-    `Contact: ${custom.contactEmail}`,
-    `Call to action: ${custom.cta}`,
-    `Link: ${custom.url}`,
-    '',
+    custom.company,
+    custom.contactEmail,
+    custom.cta,
+    custom.url,
     kit.description,
-    '',
-    `Approved source kit · Version ${kit.version} · Valid until ${kit.expiry}`,
-  ].join('\n');
-  sendDownload(ctx.res, text, `${kit.slug}-campaign-copy.txt`, 'text/plain; charset=utf-8');
+    `Audience: ${kit.audience} | Channel: ${kit.channel} | Approved source kit v${kit.version} (valid until ${kit.expiry})`,
+  );
+  sendDownload(ctx.res, pdf, `${kit.slug}-co-branded.pdf`, 'application/pdf');
   ctx.sent = true;
 });
