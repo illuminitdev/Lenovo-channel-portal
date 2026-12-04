@@ -248,7 +248,7 @@ function PartnerOverview({
           <div className="callout-meta">
             <Badge>{assetCampaign?.campaign?.assetStatus ?? 'Draft'}</Badge>
             <span className="muted small">
-              Version {assetCampaign?.campaign?.assetVersion ?? 1} · {assetCampaign?.campaign?.assets?.length ?? 0} file(s)
+              Version {assetCampaign?.campaign?.assetVersion ?? 1} · {assetCampaign?.campaign?.assets?.length ?? 0} item(s)
             </span>
           </div>
           <p className="muted small">

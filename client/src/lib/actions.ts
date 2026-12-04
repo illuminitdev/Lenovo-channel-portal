@@ -149,8 +149,16 @@ export async function uploadAssets(fid: number, _prev: FormState, fd: FormData) 
   return run(() => apiSend('POST', `/campaigns/${fid}/assets`, fd), 'Assets uploaded.');
 }
 
+export async function addAssetLink(fid: number, _prev: FormState, fd: FormData) {
+  return run(() => apiSend('POST', `/campaigns/${fid}/assets/link`, { name: str(fd, 'name'), url: str(fd, 'url') }), 'Link added.');
+}
+
+export async function addAssetText(fid: number, _prev: FormState, fd: FormData) {
+  return run(() => apiSend('POST', `/campaigns/${fid}/assets/text`, { name: str(fd, 'name'), body: str(fd, 'body') }), 'Text added.');
+}
+
 export async function removeAsset(fid: number, fileId: number, _prev: FormState) {
-  return run(() => apiSend('DELETE', `/campaigns/${fid}/assets/${fileId}`), 'File removed.');
+  return run(() => apiSend('DELETE', `/campaigns/${fid}/assets/${fileId}`), 'Asset removed.');
 }
 
 export async function submitAssets(fid: number, _prev: FormState) {

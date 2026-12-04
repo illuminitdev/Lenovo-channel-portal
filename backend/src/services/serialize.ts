@@ -35,7 +35,18 @@ export async function storedFiles(campaignId: number) {
   );
 }
 
-const fileOut = (f: Row) => ({ id: f.id as number, kind: f.kind as string, name: f.name as string, size: f.size as number, mime: f.mime as string, uploadedAt: f.uploadedAt as Date });
+const fileOut = (f: Row) => ({
+  id: f.id as number,
+  kind: f.kind as string,
+  /** file = uploaded file; link = URL; text = pasted copy. Only campaign assets use link and text. */
+  format: (f.format ?? 'file') as 'file' | 'link' | 'text',
+  name: f.name as string,
+  size: f.size as number,
+  mime: f.mime as string,
+  url: (f.url ?? null) as string | null,
+  body: (f.body ?? null) as string | null,
+  uploadedAt: f.uploadedAt as Date,
+});
 
 function serialize(f: Row, c: Row | undefined, files: Row[], claim: Row | undefined) {
   const metrics: Record<string, number> = c?.metrics ?? {};

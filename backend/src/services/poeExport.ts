@@ -38,9 +38,10 @@ export async function buildPoePack(item: FundingOut, stored: Stored[], type: 'pp
     'Campaign performance',
     c.resultsReady ? [...c.metricFields.map(([k, label]) => `${label}: ${c.metrics[k]}`), `Actual eligible spend: ${gbp(c.actualSpend)}`] : ['Performance not yet recorded.'],
   );
-  slide('Campaign asset approval', [`Version ${c.assetVersion} · ${c.assetStatus}`, ...c.assets.map((f) => `• ${f.name}`), c.assetNote ? `Reviewer note: ${c.assetNote}` : '']);
-  slide('POE checklist', [`Approved campaign assets: ${c.assets.length} file(s)`, ...EVIDENCE_KINDS.map((k) => `${EVIDENCE_LABELS[k]}: ${c.evidence[k].length} file(s)`)]);
-  const index = [...c.assets.map((f) => `Campaign asset: ${f.name}`), ...EVIDENCE_KINDS.flatMap((k) => c.evidence[k].map((f) => `${EVIDENCE_LABELS[k]}: ${f.name}`))];
+  const assetLine = (f: (typeof c.assets)[number]) => (f.format === 'link' ? `${f.name} (link): ${f.url}` : f.format === 'text' ? `${f.name} (text)` : f.name);
+  slide('Campaign asset approval', [`Version ${c.assetVersion} · ${c.assetStatus}`, ...c.assets.map((f) => `• ${assetLine(f)}`), c.assetNote ? `Reviewer note: ${c.assetNote}` : '']);
+  slide('POE checklist', [`Approved campaign assets: ${c.assets.length} item(s)`, ...EVIDENCE_KINDS.map((k) => `${EVIDENCE_LABELS[k]}: ${c.evidence[k].length} file(s)`)]);
+  const index = [...c.assets.map((f) => `Campaign asset: ${assetLine(f)}`), ...EVIDENCE_KINDS.flatMap((k) => c.evidence[k].map((f) => `${EVIDENCE_LABELS[k]}: ${f.name}`))];
   for (let i = 0; i < index.length; i += 10) slide('Evidence index', index.slice(i, i + 10));
 
   const pptBuffer = (await ppt.write({ outputType: 'nodebuffer' })) as Buffer;
@@ -50,17 +51,30 @@ export async function buildPoePack(item: FundingOut, stored: Stored[], type: 'pp
   zip.file(`${claim.code}-POE.pptx`, pptBuffer);
   const storedById = new Map(stored.map((s) => [s.id, s.storedAs]));
   const groups: [string, typeof c.assets][] = [['0-campaign-assets', c.assets], ...EVIDENCE_KINDS.map((k, i) => [`${i + 1}-${k}`, c.evidence[k]] as [string, typeof c.assets])];
-  const manifest: { name: string; path: string; category: string; bytes: number }[] = [];
+  const manifest: { name: string; path: string; category: string; bytes: number; url?: string }[] = [];
+  const links: string[] = [];
   for (const [folder, files] of groups) {
     for (const [j, f] of files.entries()) {
+      const safe = f.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 160);
+      if (f.format === 'link') {
+        links.push(`${f.name}: ${f.url}`);
+        manifest.push({ name: f.name, path: `evidence/${folder}/links.txt`, category: folder, bytes: 0, url: f.url ?? undefined });
+        continue;
+      }
+      if (f.format === 'text') {
+        const path = `evidence/${folder}/${j + 1}-${safe}.txt`;
+        zip.file(path, f.body ?? '');
+        manifest.push({ name: f.name, path, category: folder, bytes: f.size });
+        continue;
+      }
       const storedAs = storedById.get(f.id);
       if (!storedAs) continue;
-      const safe = f.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 160);
       const path = `evidence/${folder}/${j + 1}-${safe}`;
       zip.file(path, await fs.readFile(filePath(storedAs)));
       manifest.push({ name: f.name, path, category: folder, bytes: f.size });
     }
   }
+  if (links.length) zip.file('evidence/0-campaign-assets/links.txt', links.join('\n'));
   zip.file(
     'claim-and-performance.json',
     JSON.stringify(

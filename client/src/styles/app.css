@@ -320,6 +320,15 @@ tr:last-child td { border-bottom: 0; }
 
 .file-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .file-row small { display: block; color: var(--muted); font-size: 12px; }
+.file-row.text-row { align-items: flex-start; }
+.text-asset { flex: 1; min-width: 0; }
+.text-asset > summary { cursor: pointer; list-style: none; }
+.text-asset > summary::-webkit-details-marker { display: none; }
+.asset-text { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13px; background: var(--surface-alt); border-radius: var(--radius); padding: 10px 12px; margin: 8px 0 0; max-height: 320px; overflow: auto; }
+.asset-url { word-break: break-all; }
+.asset-add { margin-top: 14px; border: 1px dashed #bdb5b0; border-radius: var(--radius); padding: 10px 14px; background: var(--surface-alt); }
+.asset-add > summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.asset-add[open] > summary { margin-bottom: 10px; }
 input[type='file'] {
   padding: 6px 8px;
   font-size: 13px;
