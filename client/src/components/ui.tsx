@@ -152,20 +152,44 @@ export function FileRows({ files, downloadBase, remove }: { files: FileInfo[]; d
   if (!files.length) return <p className="muted small">No files yet.</p>;
   return (
     <div>
-      {files.map((f) => (
-        <div className="file-row" key={f.id}>
-          <span>
-            {f.name}
-            <small>{fileSize(f.size)}</small>
-          </span>
-          <div className="actions nowrap">
-            <a className="textbutton" href={`${downloadBase}/${f.id}`}>
-              Download
-            </a>
-            {remove?.(f)}
+      {files.map((f) =>
+        f.format === 'text' ? (
+          <div className="file-row text-row" key={f.id}>
+            <details className="text-asset">
+              <summary>
+                {f.name}
+                <small>Text · {f.body?.length ?? 0} characters · click to view</small>
+              </summary>
+              <pre className="asset-text">{f.body}</pre>
+            </details>
+            <div className="actions nowrap">
+              <a className="textbutton" href={`${downloadBase}/${f.id}`}>
+                Download
+              </a>
+              {remove?.(f)}
+            </div>
           </div>
-        </div>
-      ))}
+        ) : (
+          <div className="file-row" key={f.id}>
+            <span>
+              {f.name}
+              <small>{f.format === 'link' ? <span className="asset-url">Link · {f.url}</span> : fileSize(f.size)}</small>
+            </span>
+            <div className="actions nowrap">
+              {f.format === 'link' ? (
+                <a className="textbutton" href={f.url ?? '#'} target="_blank" rel="noopener noreferrer">
+                  Open link
+                </a>
+              ) : (
+                <a className="textbutton" href={`${downloadBase}/${f.id}`}>
+                  Download
+                </a>
+              )}
+              {remove?.(f)}
+            </div>
+          </div>
+        ),
+      )}
     </div>
   );
 }

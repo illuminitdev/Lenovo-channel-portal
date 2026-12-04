@@ -13,6 +13,8 @@ fs.mkdirSync(env.uploadDir, { recursive: true });
 export const filePath = (storedAs: string) => path.join(env.uploadDir, path.basename(storedAs));
 
 export function removeStored(storedAs: string) {
+  // Links and text assets have no stored file.
+  if (!storedAs) return;
   fs.rm(filePath(storedAs), { force: true }, () => undefined);
 }
 

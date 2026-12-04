@@ -61,7 +61,7 @@ export default async function ReviewQueuePage() {
                     {f.title} · version {f.campaign?.assetVersion}
                   </strong>
                   <p>
-                    {f.partner.name} · {f.campaign?.assets.length} file(s)
+                    {f.partner.name} · {f.campaign?.assets.length} asset(s)
                   </p>
                 </div>
                 <Link href={`/campaigns/${f.id}/3`}>Review →</Link>

@@ -21,9 +21,13 @@ export interface User {
 export interface FileInfo {
   id: number;
   kind: string;
+  /** file = uploaded file; link = URL; text = pasted copy (campaign assets only). */
+  format: 'file' | 'link' | 'text';
   name: string;
   size: number;
   mime: string;
+  url: string | null;
+  body: string | null;
   uploadedAt: string;
 }
 

@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { ApiError, apiGet } from '@/lib/api';
 import {
+  addAssetLink,
+  addAssetText,
   decideAssets,
   decideClaim,
   decideFunding,
@@ -169,17 +171,21 @@ function StepAssets({ item, user, history }: { item: Funding; user: User; histor
   const claimLocked = LOCKED.includes(c.claim?.status ?? '');
   const canEdit = isPartner && c.assetStatus !== 'Submitted' && !claimLocked;
   const base = `/download/campaigns/${item.id}/files`;
+  const hasFile = c.assets.some((a) => a.format === 'file');
 
   return (
     <>
-      <Note>Upload your final campaign creative and request approval. The approved version carries forward to performance, POE and the claim.</Note>
+      <Note>
+        Add your final campaign creative as files, links or text, and request approval. At least one file (e.g. a PDF or screenshot) is required. The approved version carries forward to
+        performance, POE and the claim.
+      </Note>
       <div className="grid">
         <section className="panel">
           <div className="panelhead plain">
             <h2>Campaign assets</h2>
             <Badge>{c.assetStatus}</Badge>
           </div>
-          <p className="muted small">Version {c.assetVersion} · {c.assets.length} file(s). Changing approved files starts a new version that needs approval again.</p>
+          <p className="muted small">Version {c.assetVersion} · {c.assets.length} item(s). Changing approved assets starts a new version that needs approval again.</p>
           {c.assetNote && <Note>{c.assetNote}</Note>}
           <FileRows
             files={c.assets}
@@ -202,7 +208,7 @@ function StepAssets({ item, user, history }: { item: Funding; user: User; histor
                 <UploadField label="Add campaign assets" />
               </ActionForm>
             )}
-            {isPartner && ['Draft', 'Changes requested'].includes(c.assetStatus) && !claimLocked && c.assets.length > 0 && (
+            {isPartner && ['Draft', 'Changes requested'].includes(c.assetStatus) && !claimLocked && hasFile && (
               <ActionForm action={submitAssets.bind(null, item.id)} inline>
                 <Submit>Submit for approval</Submit>
               </ActionForm>
@@ -213,6 +219,43 @@ function StepAssets({ item, user, history }: { item: Funding; user: User; histor
               </Link>
             )}
           </div>
+          {canEdit && c.assets.length > 0 && !hasFile && (
+            <p className="muted small">Upload at least one file of the final creative to submit for approval.</p>
+          )}
+          {canEdit && (
+            <>
+              <details className="asset-add">
+                <summary>+ Add a link</summary>
+                <ActionForm action={addAssetLink.bind(null, item.id)} resetOnSuccess>
+                  <div className="fields">
+                    <div className="field">
+                      <label htmlFor="al-name">Asset name</label>
+                      <input id="al-name" name="name" required maxLength={120} placeholder="e.g. Registration landing page" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="al-url">URL</label>
+                      <input id="al-url" name="url" type="url" required maxLength={2000} placeholder="https://" />
+                    </div>
+                  </div>
+                  <Submit secondary>Add link</Submit>
+                </ActionForm>
+              </details>
+              <details className="asset-add">
+                <summary>+ Add text</summary>
+                <ActionForm action={addAssetText.bind(null, item.id)} resetOnSuccess>
+                  <div className="field">
+                    <label htmlFor="at-name">Asset name</label>
+                    <input id="at-name" name="name" required maxLength={120} placeholder="e.g. Invitation email copy" />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="at-body">Text</label>
+                    <textarea id="at-body" name="body" required maxLength={10000} rows={8} placeholder="Paste the final copy, e.g. email subject line and body, or social post text." />
+                  </div>
+                  <Submit secondary>Add text</Submit>
+                </ActionForm>
+              </details>
+            </>
+          )}
           {!isPartner && c.assetStatus === 'Submitted' && (
             <>
               <hr className="rule" />
@@ -321,7 +364,7 @@ function StepPerformance({ item, user, rules }: { item: Funding; user: User; rul
             ? 'Approved creative carries forward from step 03. Attach the remaining evidence. Maximum 25 MB per file and 100 MB per campaign.'
             : 'Approved creative carries forward from step 03. Supporting evidence and supplier invoices uploaded by the partner will appear here for audit.'}
         </p>
-        <Kv k="Approved campaign assets" v={`${c.assets.length} file(s) · v${c.assetVersion}`} />
+        <Kv k="Approved campaign assets" v={`${c.assets.length} item(s) · v${c.assetVersion}`} />
         {EVIDENCE.map(({ kind, label }) => (
           <div className="poe-category" key={kind}>
             <div className="panelhead plain">

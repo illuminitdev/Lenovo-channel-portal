@@ -94,11 +94,51 @@ campaignRoutes.delete('/:fid/assets/:fileId', auth, role('PARTNER'), async (ctx)
   return respond(loaded.f.id, ctx.me);
 });
 
+const MAX_ASSET_ENTRIES = 50;
+const AssetName = z.string().trim().min(1, 'Give the asset a name.').max(120);
+
+const LinkBody = z.object({
+  name: AssetName,
+  url: z
+    .string()
+    .trim()
+    .max(2000)
+    .url('Enter a full URL, starting with https://')
+    .refine((u) => /^https?:\/\//i.test(u), 'Use an http(s) URL.'),
+});
+
+const TextBody = z.object({
+  name: AssetName,
+  body: z.string().trim().min(1, 'Enter the text.').max(10_000, 'Keep the text under 10,000 characters.'),
+});
+
+/** Adds a link or text asset (no stored file). Same versioning rules as uploaded files. */
+async function addEntry(ctx: Ctx, format: 'link' | 'text') {
+  const loaded = await getCampaign(ctx);
+  const body = await ctx.json();
+  const entry = format === 'link' ? LinkBody.parse(body) : TextBody.parse(body);
+  if (loaded.c.assets.length >= MAX_ASSET_ENTRIES) throw badRequest(`A campaign can have at most ${MAX_ASSET_ENTRIES} assets.`);
+  await beforeAssetChange(loaded, ctx.me.id);
+  const url = 'url' in entry ? entry.url : null;
+  const text = 'body' in entry ? entry.body : null;
+  await db.run(
+    `INSERT INTO campaign_files (campaign_id, kind, format, name, stored_as, size, mime, url, body) VALUES ($1, 'asset', $2, $3, '', $4, $5, $6, $7)`,
+    [loaded.c.id, format, entry.name, text ? Buffer.byteLength(text) : 0, format === 'link' ? 'text/uri-list' : 'text/plain', url, text],
+  );
+  await unattest(loaded.claim.id);
+  return respond(loaded.f.id, ctx.me);
+}
+
+campaignRoutes.post('/:fid/assets/link', auth, role('PARTNER'), (ctx) => addEntry(ctx, 'link'));
+campaignRoutes.post('/:fid/assets/text', auth, role('PARTNER'), (ctx) => addEntry(ctx, 'text'));
+
 campaignRoutes.post('/:fid/assets/submit', auth, role('PARTNER'), async (ctx) => {
   const { f, c, claim } = await getCampaign(ctx);
   if (isLocked(claim.status)) throw conflict('Assets are locked with the claim.');
   if (!['Draft', 'Changes requested'].includes(c.assetStatus)) throw conflict(`Assets are already ${c.assetStatus.toLowerCase()}.`);
-  if (!c.assets.length) throw badRequest('Upload at least one campaign asset first.');
+  if (!c.assets.length) throw badRequest('Add at least one campaign asset first.');
+  // A file freezes what was approved; links can change after approval.
+  if (!c.assets.some((a) => a.format === 'file')) throw badRequest('Upload at least one file of the final creative (e.g. a PDF or screenshot) alongside your links and text.');
   await db.run(`UPDATE campaigns SET asset_status = 'Submitted', asset_by = $1, asset_note = NULL WHERE id = $2`, [ctx.me.id, c.id]);
   await audit({ userId: ctx.me.id, entity: 'assets', entityId: c.id, action: `Version ${c.assetVersion} submitted`, fromStatus: c.assetStatus, toStatus: 'Submitted' });
   return respond(f.id, ctx.me);
@@ -171,8 +211,13 @@ campaignRoutes.delete('/:fid/evidence/:fileId', auth, role('PARTNER'), async (ct
 
 campaignRoutes.get('/:fid/files/:fileId', auth, async (ctx) => {
   const { c } = await getCampaign(ctx);
-  const file = await db.maybe('SELECT name, stored_as, mime FROM campaign_files WHERE id = $1 AND campaign_id = $2', [ctx.param('fileId'), c.id]);
-  if (!file) throw notFound('File not found.');
+  const file = await db.maybe('SELECT name, format, stored_as, mime, body FROM campaign_files WHERE id = $1 AND campaign_id = $2', [ctx.param('fileId'), c.id]);
+  if (!file || file.format === 'link') throw notFound('File not found.');
+  if (file.format === 'text') {
+    sendDownload(ctx.res, file.body ?? '', `${file.name}.txt`, 'text/plain; charset=utf-8');
+    ctx.sent = true;
+    return;
+  }
   sendDownload(ctx.res, await fs.promises.readFile(filePath(file.storedAs)), file.name, file.mime);
   ctx.sent = true;
 });
