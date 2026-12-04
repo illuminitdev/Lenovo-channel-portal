@@ -10,6 +10,7 @@ const ALLOWED = [
   /^campaigns\/\d+\/export$/,
   /^reports\/export\.csv$/,
   /^kits\/[a-z0-9-]+\/export$/,
+  /^kits\/[a-z0-9-]+\/assets\/\d+\/file$/,
   /^rewards\/entries\/\d+\/proof$/,
 ];
 

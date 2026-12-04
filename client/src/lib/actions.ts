@@ -399,8 +399,16 @@ const kitBody = (fd: FormData) => ({
   assets: parseKitAssets(str(fd, 'assetsText')),
 });
 
-export async function createKit(_prev: FormState, fd: FormData) {
-  return run(() => apiSend('POST', '/admin/kits', kitBody(fd)), undefined, '/admin/library?saved=created');
+export async function createKit(_prev: FormState, fd: FormData): Promise<FormState> {
+  let createdId: number;
+  try {
+    const kit = await apiSend<{ id: number }>('POST', '/admin/kits', kitBody(fd));
+    createdId = kit.id;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'Something went wrong.', at: Date.now() };
+  }
+  revalidatePath('/', 'layout');
+  redirect(`/admin/library/${createdId}?saved=created`);
 }
 
 export async function updateKit(id: number, _prev: FormState, fd: FormData) {
@@ -417,5 +425,15 @@ export async function archiveKit(id: number, archived: boolean, _prev: FormState
 
 export async function deleteKit(id: number, _prev: FormState) {
   return run(() => apiSend('DELETE', `/admin/kits/${id}`), undefined, '/admin/library?saved=deleted');
+}
+
+export async function uploadKitAssetFile(id: number, index: number, _prev: FormState, fd: FormData) {
+  const file = fd.get('file');
+  if (!(file instanceof File) || file.size === 0) return { error: 'Choose a file to upload.', at: Date.now() };
+  return run(() => apiSend('POST', `/admin/kits/${id}/assets/${index}/file`, fd), 'Master file uploaded.');
+}
+
+export async function removeKitAssetFile(id: number, index: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/admin/kits/${id}/assets/${index}/file`), 'Master file removed.');
 }
 

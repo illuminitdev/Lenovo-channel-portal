@@ -5,6 +5,7 @@ import { auth, forgetUser, role } from '../auth';
 import { badRequest, conflict, notFound } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
+import { removeStored, saveOptionalSingleUpload } from '../services/files';
 import { round2 } from '../services/rules';
 import { DEFAULT_SETTINGS, saveSettings, settings } from '../services/settings';
 
@@ -591,6 +592,10 @@ const KitAsset = z.object({
   name: z.string().trim().min(1).max(120),
   detail: z.string().trim().min(1).max(200),
   customisable: z.boolean().default(false),
+  fileId: z.string().max(120).optional(),
+  fileName: z.string().max(200).optional(),
+  fileMime: z.string().max(120).optional(),
+  fileSize: z.number().int().nonnegative().optional(),
 });
 
 const KitBody = z.object({
@@ -620,7 +625,8 @@ adminRoutes.get('/kits', ...admin, () =>
   db.many(
     `SELECT k.*,
             (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id)::int AS funding_count,
-            (SELECT COUNT(*) FROM kit_customisations kc WHERE kc.kit_id = k.id)::int AS customisation_count
+            (SELECT COUNT(*) FROM kit_customisations kc WHERE kc.kit_id = k.id)::int AS customisation_count,
+            (SELECT COUNT(*) FROM audit_log a WHERE a.entity = 'kit' AND a.entity_id = k.id AND a.action = 'Exported')::int AS export_count
        FROM campaign_kits k ORDER BY k.code, k.id`,
   ),
 );
@@ -628,7 +634,8 @@ adminRoutes.get('/kits', ...admin, () =>
 adminRoutes.get('/kits/:id', ...admin, async (ctx) => {
   const k = await db.maybe(
     `SELECT k.*,
-            (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id)::int AS funding_count
+            (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id)::int AS funding_count,
+            (SELECT COUNT(*) FROM audit_log a WHERE a.entity = 'kit' AND a.entity_id = k.id AND a.action = 'Exported')::int AS export_count
        FROM campaign_kits k WHERE k.id = $1`,
     [ctx.param('id')],
   );
@@ -653,16 +660,61 @@ adminRoutes.post('/kits', ...admin, async (ctx) => {
 
 adminRoutes.put('/kits/:id', ...admin, async (ctx) => {
   const id = ctx.param('id');
-  const existing = await db.maybe('SELECT id FROM campaign_kits WHERE id = $1', [id]);
+  const existing = await db.maybe<{ id: number; assets: z.infer<typeof KitAsset>[] }>('SELECT id, assets FROM campaign_kits WHERE id = $1', [id]);
   if (!existing) throw notFound('Campaign kit not found.');
   const b = KitBody.parse(await ctx.json());
+  const mergedAssets = b.assets.map((a, i) => {
+    const prev = existing.assets?.find((p) => p.name.toLowerCase() === a.name.toLowerCase()) ?? existing.assets?.[i];
+    if (!a.fileId && prev?.fileId) {
+      return { ...a, fileId: prev.fileId, fileName: prev.fileName, fileMime: prev.fileMime, fileSize: prev.fileSize };
+    }
+    return a;
+  });
   await db.run(
     `UPDATE campaign_kits
         SET title=$1, type=$2, description=$3, audience=$4, channel=$5, prep_time=$6, market=$7, version=$8, expiry=$9, assets=$10::jsonb
       WHERE id=$11`,
-    [b.title, b.type, b.description, b.audience, b.channel, b.prepTime, b.market, b.version, b.expiry, JSON.stringify(b.assets), id],
+    [b.title, b.type, b.description, b.audience, b.channel, b.prepTime, b.market, b.version, b.expiry, JSON.stringify(mergedAssets), id],
   );
   await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: id, action: 'Kit updated', note: b.title });
+  return { ok: true };
+});
+
+adminRoutes.post('/kits/:id/assets/:index/file', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const index = Number(ctx.params.index);
+  const kit = await db.maybe<{ id: number; title: string; assets: z.infer<typeof KitAsset>[] }>('SELECT id, title, assets FROM campaign_kits WHERE id = $1', [id]);
+  if (!kit) throw notFound('Campaign kit not found.');
+  if (!Number.isInteger(index) || index < 0 || index >= kit.assets.length) throw notFound('Kit asset not found.');
+  const saved = await saveOptionalSingleUpload(await ctx.form(), 'file');
+  if (!saved) throw badRequest('Choose a file to upload.');
+
+  const prev = kit.assets[index];
+  if (prev.fileId) removeStored(prev.fileId);
+  const nextAssets = kit.assets.map((a, i) =>
+    i === index ? { ...a, fileId: saved.storedAs, fileName: saved.name, fileMime: saved.mime, fileSize: saved.size } : a,
+  );
+  await db.run('UPDATE campaign_kits SET assets = $1::jsonb WHERE id = $2', [JSON.stringify(nextAssets), id]);
+  await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: id, action: 'Kit asset file uploaded', note: `${prev.name} · ${saved.name}` });
+  return { ok: true, fileName: saved.name };
+});
+
+adminRoutes.delete('/kits/:id/assets/:index/file', ...admin, async (ctx) => {
+  const id = ctx.param('id');
+  const index = Number(ctx.params.index);
+  const kit = await db.maybe<{ id: number; title: string; assets: z.infer<typeof KitAsset>[] }>('SELECT id, title, assets FROM campaign_kits WHERE id = $1', [id]);
+  if (!kit) throw notFound('Campaign kit not found.');
+  if (!Number.isInteger(index) || index < 0 || index >= kit.assets.length) throw notFound('Kit asset not found.');
+
+  const prev = kit.assets[index];
+  if (prev.fileId) removeStored(prev.fileId);
+  const nextAssets = kit.assets.map((a, i) => {
+    if (i !== index) return a;
+    const { fileId: _id, fileName: _fn, fileMime: _fm, fileSize: _fs, ...rest } = a;
+    return rest;
+  });
+  await db.run('UPDATE campaign_kits SET assets = $1::jsonb WHERE id = $2', [JSON.stringify(nextAssets), id]);
+  await audit({ userId: ctx.me.id, tenantId: await defaultTenantId(), entity: 'kit', entityId: id, action: 'Kit asset file removed', note: prev.name });
   return { ok: true };
 });
 

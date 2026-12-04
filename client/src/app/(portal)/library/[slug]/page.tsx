@@ -3,6 +3,7 @@ import { apiGet } from '@/lib/api';
 import { requireUser } from '@/lib/session';
 import type { Customisation, Kit, LearningModule } from '@/lib/types';
 import { Check, Crumbs, Kv, PageHead } from '@/components/ui';
+import { ModalTrigger } from '@/components/Modal';
 
 export const metadata = { title: 'Campaign kit' };
 
@@ -49,16 +50,49 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
               <h2>What’s in the kit</h2>
               <span className="muted">{kit.assets.length} assets</span>
             </div>
-            {kit.assets.map((a, i) => (
-              <div className="task" key={a.name}>
-                <span className="num">0{i + 1}</span>
-                <div>
-                  <strong>{a.name}</strong>
-                  <p>{a.detail}</p>
+            {kit.assets.map((a, i) => {
+              const previewUrl = `/download/kits/${kit.slug}/assets/${i}/file`;
+              const downloadUrl = `${previewUrl}?download=1`;
+              const isImage = !!a.fileMime?.startsWith('image/');
+              const canInlinePreview = isImage || a.fileMime === 'application/pdf' || !!a.fileMime?.startsWith('text/');
+              return (
+                <div className="task" key={a.name}>
+                  <span className="num">0{i + 1}</span>
+                  <div>
+                    <strong>{a.name}</strong>
+                    <p>{a.detail}</p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {a.fileId && a.fileName && (
+                      <>
+                        <ModalTrigger label="Preview" title={a.name} sub={a.fileName} className="textbutton">
+                          {canInlinePreview ? (
+                            isImage ? (
+                              <img src={previewUrl} alt={a.name} style={{ maxWidth: '100%', maxHeight: '65vh', borderRadius: 6 }} />
+                            ) : (
+                              <iframe src={previewUrl} title={a.name} style={{ width: '100%', height: '65vh', border: '1px solid var(--line)', borderRadius: 6 }} />
+                            )
+                          ) : (
+                            <p className="muted small">Inline preview is not available for this file type ({a.fileName}). Download the file to view it.</p>
+                          )}
+                          <div className="actions" style={{ marginTop: 14 }}>
+                            <a className="btn" href={downloadUrl}>
+                              Download {a.fileName} ↓
+                            </a>
+                          </div>
+                        </ModalTrigger>
+                        <a href={downloadUrl}>Download ↓</a>
+                      </>
+                    )}
+                    {a.customisable && isPartner ? (
+                      <Link href={`/library/${kit.slug}/customise`}>Customise →</Link>
+                    ) : !a.fileId ? (
+                      <span className="muted small">Approved master</span>
+                    ) : null}
+                  </div>
                 </div>
-                {a.customisable && isPartner ? <Link href={`/library/${kit.slug}/customise`}>Customise →</Link> : <span className="muted small">Approved master</span>}
-              </div>
-            ))}
+              );
+            })}
           </section>
         </div>
         <section>
