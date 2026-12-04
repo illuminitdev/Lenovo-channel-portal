@@ -95,10 +95,11 @@ export interface AdminKit {
   market: string;
   version: string;
   expiry: string;
-  assets: { name: string; detail: string; customisable: boolean }[];
+  assets: { name: string; detail: string; customisable: boolean; fileId?: string; fileName?: string; fileMime?: string; fileSize?: number }[];
   archived?: boolean;
   fundingCount?: number;
   customisationCount?: number;
+  exportCount?: number;
 }
 
 export const ROLE_LABELS: Record<Role, string> = {

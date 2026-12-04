@@ -54,7 +54,7 @@ export function CustomiseForm({
             <Submit>Save customisation →</Submit>
             {exportHref && (
               <a className="btn secondary" href={exportHref}>
-                Export campaign copy
+                Export co-branded PDF ↓
               </a>
             )}
           </div>

@@ -21,7 +21,7 @@ async function buildReport(ctx: Ctx) {
     params.push(quarter);
     conditions.push(`f.quarter = $${params.length}`);
   }
-  const [rows, exports] = await Promise.all([
+  const [rows, exports, kitUsage] = await Promise.all([
     loadFunding(conditions.join(' AND '), params, 'f.date, f.id'),
     db.one(
       user.role === 'PARTNER'
@@ -29,6 +29,17 @@ async function buildReport(ctx: Ctx) {
         : `SELECT COUNT(*)::int AS n FROM audit_log WHERE entity = 'kit' AND action = 'Exported' AND tenant_id = $1`,
       user.role === 'PARTNER' ? [user.partnerId, tenantId] : [tenantId],
     ),
+    user.role === 'REVIEWER'
+      ? db.many(
+          `SELECT k.id, k.code, k.title, COUNT(*)::int AS exports, MAX(a.created_at) AS last_exported_at
+             FROM audit_log a
+             JOIN campaign_kits k ON k.id = a.entity_id
+            WHERE a.entity = 'kit' AND a.action = 'Exported' AND a.tenant_id = $1
+            GROUP BY k.id, k.code, k.title
+            ORDER BY exports DESC, last_exported_at DESC`,
+          [tenantId],
+        )
+      : Promise.resolve([]),
   ]);
   const claims = rows.map((r) => r.campaign?.claim).filter((c): c is NonNullable<typeof c> => !!c);
   const sum = (xs: (number | null)[]) => round2(xs.reduce<number>((n, x) => n + (x ?? 0), 0));
@@ -42,6 +53,13 @@ async function buildReport(ctx: Ctx) {
       claimsApproved: sum(claims.filter((c) => c.status === 'Approved').map((c) => c.amount)),
       paid: sum(claims.filter((c) => c.paidAt).map((c) => c.amount)),
     },
+    kitUsage: kitUsage.map((k) => ({
+      id: k.id as number,
+      code: k.code as string,
+      title: k.title as string,
+      exports: Number(k.exports),
+      lastExportedAt: k.lastExportedAt as string,
+    })),
     campaigns: rows
       .filter((r) => r.campaign)
       .map((r) => {
