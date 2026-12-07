@@ -5,7 +5,7 @@ import { assertPartnerAccess, auth, ownPartnerId, ownTenantId, role, type AuthUs
 import { badRequest, conflict, notFound, sendDownload } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { audit } from '../services/audit';
-import { filePath, removeStored, saveOptionalSingleUpload, type Saved } from '../services/files';
+import { readStored, removeStored, saveOptionalSingleUpload, type Saved } from '../services/files';
 import { settings } from '../services/settings';
 
 /** Partner network, benefits and rewards. */
@@ -258,7 +258,7 @@ programmeRoutes.get('/rewards', auth, async (ctx) => {
   }
   const { balance, available } = await pointsFor(ctx.me.partnerId!);
   const entries = await db.many(
-    `SELECT id, kind, points, reason, status, decision_note, scheduled_date, meeting_link, completed_at, proof_file_name, created_at
+    `SELECT id, kind, points, reason, evidence, status, decision_note, scheduled_date, meeting_link, completed_at, proof_file_name, created_at
        FROM points_entries WHERE partner_id = $1 ORDER BY created_at DESC, id DESC`,
     [ctx.me.partnerId],
   );
@@ -278,7 +278,7 @@ programmeRoutes.post('/rewards/earn', auth, role('PARTNER'), async (ctx) => {
     const form = await ctx.form();
     activity = String(form.get('activity') ?? '').trim();
     evidence = String(form.get('evidence') ?? '').trim();
-    uploaded = await saveOptionalSingleUpload(form, 'file');
+    uploaded = await saveOptionalSingleUpload(form, 'file', `rewards/${partnerId}`);
   } else {
     const raw = (await ctx.json()) as { activity?: unknown; evidence?: unknown };
     activity = String(raw.activity ?? '').trim();
@@ -318,6 +318,26 @@ programmeRoutes.post('/rewards/earn', auth, role('PARTNER'), async (ctx) => {
   }
 });
 
+programmeRoutes.delete('/rewards/entries/:id/proof', auth, role('PARTNER'), async (ctx) => {
+  const partnerId = ownPartnerId(ctx.me);
+  const id = ctx.param('id');
+  const existing = await db.maybe(
+    'SELECT id, kind, status, evidence, proof_stored_as FROM points_entries WHERE id = $1 AND partner_id = $2',
+    [id, partnerId],
+  );
+  if (!existing) throw notFound('Points entry not found.');
+  if (existing.kind !== 'earn' || existing.status !== 'Pending') {
+    throw conflict('Only pending earn submissions can be updated.');
+  }
+  if (!existing.proofStoredAs) throw notFound('No proof file attached.');
+  if (!existing.evidence) throw badRequest('Add evidence text before removing the proof file.');
+
+  await db.run('UPDATE points_entries SET proof_file_name = NULL, proof_stored_as = NULL, proof_mime = NULL WHERE id = $1', [id]);
+  removeStored(existing.proofStoredAs);
+  await audit({ userId: ctx.me.id, tenantId: ownTenantId(ctx.me), entity: 'points', entityId: id, action: 'Proof removed' });
+  return { ok: true };
+});
+
 programmeRoutes.get('/rewards/entries/:id/proof', auth, async (ctx) => {
   const tenantId = ownTenantId(ctx.me);
   const e = await db.maybe(
@@ -328,8 +348,89 @@ programmeRoutes.get('/rewards/entries/:id/proof', auth, async (ctx) => {
   );
   if (!e || !e.proofStoredAs || !e.proofFileName) throw notFound('Proof file not found.');
   assertPartnerAccess(ctx.me, e.partnerId);
-  sendDownload(ctx.res, await fs.promises.readFile(filePath(e.proofStoredAs)), e.proofFileName, e.proofMime || 'application/octet-stream');
+  sendDownload(ctx.res, await readStored(e.proofStoredAs), e.proofFileName, e.proofMime || 'application/octet-stream');
   ctx.sent = true;
+});
+
+programmeRoutes.put('/rewards/entries/:id', auth, role('PARTNER'), async (ctx) => {
+  const partnerId = ownPartnerId(ctx.me);
+  const id = ctx.param('id');
+  const existing = await db.maybe(
+    'SELECT id, kind, status, proof_file_name, proof_stored_as, proof_mime FROM points_entries WHERE id = $1 AND partner_id = $2',
+    [id, partnerId],
+  );
+  if (!existing) throw notFound('Points entry not found.');
+  if (existing.kind !== 'earn' || existing.status !== 'Pending') {
+    throw conflict('Only pending earn submissions can be edited.');
+  }
+  const form = await ctx.form();
+  const activity = String(form.get('activity') ?? '').trim();
+  const evidence = String(form.get('evidence') ?? '').trim();
+  if (!activity) throw badRequest('Describe the activity.');
+  if (activity.length > 140) throw badRequest('Activity must be 140 characters or less.');
+  if (evidence.length > 500) throw badRequest('Evidence must be 500 characters or less.');
+
+  const uploaded = await saveOptionalSingleUpload(form, 'file', `rewards/${partnerId}`);
+  if (!evidence && !uploaded && !existing.proofStoredAs) {
+    throw badRequest('Provide evidence or attach a proof file.');
+  }
+
+  try {
+    await db.run(
+      'UPDATE points_entries SET reason = $1, evidence = $2, proof_file_name = $3, proof_stored_as = $4, proof_mime = $5 WHERE id = $6',
+      [
+        activity,
+        evidence || null,
+        uploaded ? uploaded.name : existing.proofFileName,
+        uploaded ? uploaded.storedAs : existing.proofStoredAs,
+        uploaded ? uploaded.mime : existing.proofMime,
+        id,
+      ],
+    );
+    if (uploaded && existing.proofStoredAs) removeStored(existing.proofStoredAs);
+    await audit({ userId: ctx.me.id, tenantId: ownTenantId(ctx.me), entity: 'points', entityId: id, action: 'Earn updated', note: activity });
+    return { ok: true };
+  } catch (err) {
+    if (uploaded) removeStored(uploaded.storedAs);
+    throw err;
+  }
+});
+
+programmeRoutes.delete('/rewards/entries/:id/proof', auth, role('PARTNER'), async (ctx) => {
+  const partnerId = ownPartnerId(ctx.me);
+  const id = ctx.param('id');
+  const existing = await db.maybe(
+    'SELECT id, kind, status, evidence, proof_stored_as FROM points_entries WHERE id = $1 AND partner_id = $2',
+    [id, partnerId],
+  );
+  if (!existing) throw notFound('Points entry not found.');
+  if (existing.kind !== 'earn' || existing.status !== 'Pending') {
+    throw conflict('Only pending earn submissions can be updated.');
+  }
+  if (!existing.proofStoredAs) throw notFound('No proof file attached.');
+  if (!existing.evidence) throw badRequest('Add evidence text before removing the proof file.');
+
+  await db.run('UPDATE points_entries SET proof_file_name = NULL, proof_stored_as = NULL, proof_mime = NULL WHERE id = $1', [id]);
+  removeStored(existing.proofStoredAs);
+  await audit({ userId: ctx.me.id, tenantId: ownTenantId(ctx.me), entity: 'points', entityId: id, action: 'Proof removed' });
+  return { ok: true };
+});
+
+programmeRoutes.delete('/rewards/entries/:id', auth, role('PARTNER'), async (ctx) => {
+  const partnerId = ownPartnerId(ctx.me);
+  const id = ctx.param('id');
+  const existing = await db.maybe(
+    'SELECT id, kind, status, proof_stored_as FROM points_entries WHERE id = $1 AND partner_id = $2',
+    [id, partnerId],
+  );
+  if (!existing) throw notFound('Points entry not found.');
+  if (existing.kind !== 'earn' || existing.status !== 'Pending') {
+    throw conflict('Only pending earn submissions can be deleted.');
+  }
+  await db.run('DELETE FROM points_entries WHERE id = $1', [id]);
+  if (existing.proofStoredAs) removeStored(existing.proofStoredAs);
+  await audit({ userId: ctx.me.id, tenantId: ownTenantId(ctx.me), entity: 'points', entityId: id, action: 'Earn withdrawn' });
+  return { ok: true };
 });
 
 programmeRoutes.post('/rewards/:id/redeem', auth, role('PARTNER'), async (ctx) => {

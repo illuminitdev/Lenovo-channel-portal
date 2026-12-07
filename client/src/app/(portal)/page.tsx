@@ -262,24 +262,6 @@ function PartnerOverview({
         </span>
         <span>{brand.product}</span>
       </footer>
-
-      <div className="callout-card">
-        <div className="callout-content">
-          <span className="eyebrow muted-eyebrow">CAMPAIGN ASSET APPROVAL</span>
-          <div className="callout-meta">
-            <Badge>{assetCampaign?.campaign?.assetStatus ?? 'Draft'}</Badge>
-            <span className="muted small">
-              Version {assetCampaign?.campaign?.assetVersion ?? 1} · {assetCampaign?.campaign?.assets?.length ?? 0} item(s)
-            </span>
-          </div>
-          <p className="muted small">
-            Submit final creative for review before submitting the claim. Changes to approved files require a new approval.
-          </p>
-        </div>
-        <Link className="btn secondary callout-btn" href={assetCampaign ? `/campaigns/${assetCampaign.id}/3` : '/campaigns'}>
-          Manage asset approval →
-        </Link>
-      </div>
     </div>
   );
 }

@@ -263,6 +263,18 @@ export async function earnPoints(_prev: FormState, fd: FormData) {
   return run(() => apiSend('POST', '/rewards/earn', fd), 'Activity submitted for points approval.');
 }
 
+export async function updatePointsEntry(id: number, _prev: FormState, fd: FormData) {
+  return run(() => apiSend('PUT', `/rewards/entries/${id}`, fd), 'Submission updated.');
+}
+
+export async function removePointsProof(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/rewards/entries/${id}/proof`), 'Proof file removed.');
+}
+
+export async function deletePointsEntry(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/rewards/entries/${id}`), 'Pending submission deleted.');
+}
+
 export async function redeemReward(id: number, _prev: FormState) {
   return run(() => apiSend('POST', `/rewards/${id}/redeem`), 'Redemption requested.');
 }
@@ -436,8 +448,6 @@ export async function deleteKit(id: number, _prev: FormState) {
 }
 
 export async function uploadKitAssetFile(id: number, index: number, _prev: FormState, fd: FormData) {
-  const file = fd.get('file');
-  if (!(file instanceof File) || file.size === 0) return { error: 'Choose a file to upload.', at: Date.now() };
   return run(() => apiSend('POST', `/admin/kits/${id}/assets/${index}/file`, fd), 'Master file uploaded.');
 }
 

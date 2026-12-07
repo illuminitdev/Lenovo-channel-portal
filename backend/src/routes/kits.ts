@@ -1,11 +1,10 @@
-import fs from 'fs/promises';
 import { z } from 'zod';
 import { db } from '../db';
 import { auth, ownPartnerId, ownTenantId, role } from '../auth';
 import { conflict, notFound, sendDownload } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
-import { filePath } from '../services/files';
+import { readStored } from '../services/files';
 import { brandName } from '../services/poeExport';
 
 export const kitRoutes = new Router();
@@ -160,7 +159,7 @@ kitRoutes.get('/:slug/assets/:index/file', auth, async (ctx) => {
 
   let data: Buffer;
   try {
-    data = await fs.readFile(filePath(asset.fileId));
+    data = await readStored(asset.fileId);
   } catch {
     throw notFound('Master file is missing from storage.');
   }

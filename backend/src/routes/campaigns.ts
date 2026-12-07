@@ -5,7 +5,7 @@ import { auth, role, type AuthUser } from '../auth';
 import { badRequest, conflict, forbidden, notFound, sendDownload } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { audit, history } from '../services/audit';
-import { MAX_CAMPAIGN_BYTES, filePath, removeStored, saveUploads, type Saved } from '../services/files';
+import { MAX_CAMPAIGN_BYTES, readStored, removeStored, saveUploads, type Saved } from '../services/files';
 import { buildPoePack } from '../services/poeExport';
 import { EVIDENCE_KINDS, METRIC_FIELDS, gbp, isLocked, resultsProblem, round2, type CampaignType } from '../services/rules';
 import { publicFunding, storedFiles, type FundingOut } from '../services/serialize';
@@ -34,8 +34,8 @@ async function addFiles(c: Loaded['c'], kind: string, saved: Saved[]) {
 }
 
 /** Runs an upload step; removes the written files again if anything is refused. */
-async function withUploads(ctx: Ctx, fn: (saved: Saved[]) => Promise<void>) {
-  const saved = await saveUploads(await ctx.form());
+async function withUploads(ctx: Ctx, prefix: string, fn: (saved: Saved[]) => Promise<void>) {
+  const saved = await saveUploads(await ctx.form(), prefix);
   try {
     await fn(saved);
   } catch (err) {
@@ -75,7 +75,7 @@ async function beforeAssetChange({ c, claim }: Loaded, userId: number) {
 
 campaignRoutes.post('/:fid/assets', auth, role('PARTNER'), async (ctx) => {
   const loaded = await getCampaign(ctx);
-  await withUploads(ctx, async (saved) => {
+  await withUploads(ctx, `campaigns/${loaded.c.id}/assets`, async (saved) => {
     await beforeAssetChange(loaded, ctx.me.id);
     await addFiles(loaded.c, 'asset', saved);
   });
@@ -191,7 +191,7 @@ campaignRoutes.post('/:fid/evidence/:kind', auth, role('PARTNER'), async (ctx) =
   if (!(EVIDENCE_KINDS as readonly string[]).includes(kind)) throw badRequest('Unknown evidence category.');
   const loaded = await getCampaign(ctx);
   if (isLocked(loaded.claim.status)) throw conflict('Evidence is locked with the submitted claim.');
-  await withUploads(ctx, (saved) => addFiles(loaded.c, kind, saved));
+  await withUploads(ctx, `campaigns/${loaded.c.id}/evidence/${kind}`, (saved) => addFiles(loaded.c, kind, saved));
   await unattest(loaded.claim.id);
   return respond(loaded.f.id, ctx.me);
 });
@@ -218,7 +218,7 @@ campaignRoutes.get('/:fid/files/:fileId', auth, async (ctx) => {
     ctx.sent = true;
     return;
   }
-  sendDownload(ctx.res, await fs.promises.readFile(filePath(file.storedAs)), file.name, file.mime);
+  sendDownload(ctx.res, await readStored(file.storedAs), file.name, file.mime);
   ctx.sent = true;
 });
 

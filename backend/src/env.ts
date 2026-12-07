@@ -1,9 +1,11 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Explicitly load backend/.env, then fall back to repo root / cwd .env
+// Explicitly load backend/.env(.local), then fall back to repo root / cwd .env(.local)
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../../.env.local') });
 dotenv.config();
 
 const isProd = process.env.NODE_ENV === 'production';

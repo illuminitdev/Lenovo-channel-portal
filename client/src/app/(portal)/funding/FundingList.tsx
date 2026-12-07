@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { apiGet } from '@/lib/api';
 import { dateLabel, money, quarterLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
+import { campaignStatus } from '@/lib/status';
 import type { Budget, Funding, ProgrammeSettings } from '@/lib/types';
 import { Badge, Crumbs, FilterBar, Metric, Note, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
@@ -76,7 +77,8 @@ export async function FundingList({ tab, params }: { tab: 'funding' | 'claims'; 
                   {!isPartner && <th>Partner</th>}
                   <th>Quarter</th>
                   <th>Requested</th>
-                  <th>Status</th>
+                  <th>Funding status</th>
+                  <th>Campaign stage</th>
                   <th />
                 </tr>
               </thead>
@@ -84,7 +86,7 @@ export async function FundingList({ tab, params }: { tab: 'funding' | 'claims'; 
                 {fundingRows.map((f) => (
                   <tr key={f.id}>
                     <td>
-                      {f.code}
+                      <strong>{f.code}</strong>
                       <small>{f.title}</small>
                     </td>
                     {!isPartner && <td>{f.partner.name}</td>}
@@ -92,9 +94,12 @@ export async function FundingList({ tab, params }: { tab: 'funding' | 'claims'; 
                       {quarterLabel(f.quarter)}
                       <small>{dateLabel(f.date)}</small>
                     </td>
-                    <td>{money(f.amount)}</td>
+                    <td style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{money(f.amount)}</td>
                     <td>
                       <Badge>{f.status}</Badge>
+                    </td>
+                    <td>
+                      {f.status === 'Approved' ? <Badge>{campaignStatus(f)}</Badge> : <span className="muted small">—</span>}
                     </td>
                     <td>
                       <Link href={f.campaign ? `/campaigns/${f.id}` : `/funding/${f.id}`}>{f.campaign ? 'Open campaign →' : 'View →'}</Link>
@@ -103,7 +108,7 @@ export async function FundingList({ tab, params }: { tab: 'funding' | 'claims'; 
                 ))}
                 {!fundingRows.length && (
                   <tr>
-                    <td colSpan={6} className="muted">
+                    <td colSpan={7} className="muted">
                       No matching requests. Change the filters or create a request.
                     </td>
                   </tr>

@@ -686,7 +686,7 @@ adminRoutes.post('/kits/:id/assets/:index/file', ...admin, async (ctx) => {
   const kit = await db.maybe<{ id: number; title: string; assets: z.infer<typeof KitAsset>[] }>('SELECT id, title, assets FROM campaign_kits WHERE id = $1', [id]);
   if (!kit) throw notFound('Campaign kit not found.');
   if (!Number.isInteger(index) || index < 0 || index >= kit.assets.length) throw notFound('Kit asset not found.');
-  const saved = await saveOptionalSingleUpload(await ctx.form(), 'file');
+  const saved = await saveOptionalSingleUpload(await ctx.form(), 'file', `kits/${id}`);
   if (!saved) throw badRequest('Choose a file to upload.');
 
   const prev = kit.assets[index];
