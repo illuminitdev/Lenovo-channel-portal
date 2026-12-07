@@ -78,7 +78,7 @@ export default async function EditKitPage({
                     <span className="muted small">No file attached</span>
                   )}
                 </div>
-                <ActionForm action={uploadKitAssetFile.bind(null, kit.id, i)}>
+                <ActionForm action={uploadKitAssetFile.bind(null, kit.id, i)} resetOnSuccess>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input type="file" name="file" required aria-label={`Upload master file for ${a.name}`} />
                     <Submit secondary>{a.fileId ? 'Replace file' : 'Upload file'}</Submit>

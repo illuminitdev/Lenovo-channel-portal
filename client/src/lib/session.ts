@@ -1,19 +1,15 @@
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
-import { ApiError, sessionToken, API_URL } from './api';
+import { ApiError, fetchApi, sessionToken, API_URL } from './api';
 import type { Role, User } from './types';
 
 /** The signed-in user for this request (cached per request), or null. */
 export const getUser = cache(async (): Promise<User | null> => {
   const token = await sessionToken();
   if (!token) return null;
-  try {
-    const res = await fetch(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-    if (!res.ok) return null;
-    return (await res.json()) as User;
-  } catch {
-    throw new ApiError(503, 'The backend API is not reachable. Is it running?');
-  }
+  const res = await fetchApi(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+  if (!res.ok) return null;
+  return (await res.json()) as User;
 });
 
 /** Home page for each role. */

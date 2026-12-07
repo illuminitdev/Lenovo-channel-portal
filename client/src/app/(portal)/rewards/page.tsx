@@ -1,9 +1,12 @@
 import { apiGet } from '@/lib/api';
-import { earnPoints, redeemReward } from '@/lib/actions';
+import { deletePointsEntry, earnPoints, redeemReward, updatePointsEntry } from '@/lib/actions';
 import { dateLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, Crumbs, Metric, PageHead, Progress } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/forms';
+import { ModalTrigger } from '@/components/Modal';
+import { LuPencil } from 'react-icons/lu';
+import { RemoveProofButton } from './RemoveProofButton';
 
 export const metadata = { title: 'Rewards' };
 
@@ -17,6 +20,7 @@ interface RewardsData {
     kind: string;
     points: number;
     reason: string;
+    evidence?: string | null;
     status: string;
     decisionNote: string | null;
     scheduledDate: string | null;
@@ -107,6 +111,7 @@ export default async function RewardsPage() {
                 <th>Points</th>
                 <th>Status</th>
                 <th>Schedule &amp; link</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -144,6 +149,64 @@ export default async function RewardsPage() {
                       <span className="muted">Completed {dateLabel(e.completedAt)}</span>
                     ) : (
                       '—'
+                    )}
+                  </td>
+                  <td>
+                    {e.status === 'Pending' && e.points > 0 && (
+                      <ModalTrigger
+                        label={<LuPencil size={15} aria-label="Edit submission" />}
+                        title="Edit points submission"
+                        sub={e.reason}
+                        className="textbutton"
+                      >
+                        <ActionForm action={updatePointsEntry.bind(null, e.id)}>
+                          <div className="field">
+                            <label htmlFor={`ep-act-${e.id}`}>Activity</label>
+                            <input id={`ep-act-${e.id}`} name="activity" required maxLength={140} defaultValue={e.reason} />
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`ep-ev-${e.id}`}>Evidence (or link)</label>
+                            <textarea id={`ep-ev-${e.id}`} name="evidence" maxLength={500} defaultValue={e.evidence ?? ''} />
+                          </div>
+                          <div className="field">
+                            <label htmlFor={`ep-file-${e.id}`}>
+                              {e.proofFileName ? 'Proof file (optional, max 25 MB)' : 'Proof file (optional, max 25 MB)'}
+                            </label>
+                            {e.proofFileName && (
+                              <div
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 10,
+                                  padding: '8px 12px',
+                                  marginBottom: 8,
+                                  borderRadius: 'var(--radius)',
+                                  border: '1px solid var(--line)',
+                                  background: 'var(--surface-alt)',
+                                }}
+                              >
+                                <a className="small" href={`/download/rewards/entries/${e.id}/proof`}>
+                                  {e.proofFileName}
+                                </a>
+                                <RemoveProofButton entryId={e.id} />
+                              </div>
+                            )}
+                            <input
+                              id={`ep-file-${e.id}`}
+                              name="file"
+                              type="file"
+                              accept="image/*,.pdf,.doc,.docx,.ppt,.pptx,.xlsx,.csv"
+                            />
+                          </div>
+                          <Submit>Save changes →</Submit>
+                        </ActionForm>
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                          <ActionForm action={deletePointsEntry.bind(null, e.id)} confirm="Delete this pending points submission?">
+                            <Submit danger>Delete submission</Submit>
+                          </ActionForm>
+                        </div>
+                      </ModalTrigger>
                     )}
                   </td>
                 </tr>

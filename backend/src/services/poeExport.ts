@@ -1,7 +1,6 @@
-import fs from 'fs/promises';
 import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
-import { filePath } from './files';
+import { readStored } from './files';
 import { EVIDENCE_KINDS, EVIDENCE_LABELS } from './rules';
 import type { FundingOut } from './serialize';
 
@@ -70,7 +69,7 @@ export async function buildPoePack(item: FundingOut, stored: Stored[], type: 'pp
       const storedAs = storedById.get(f.id);
       if (!storedAs) continue;
       const path = `evidence/${folder}/${j + 1}-${safe}`;
-      zip.file(path, await fs.readFile(filePath(storedAs)));
+      zip.file(path, await readStored(storedAs));
       manifest.push({ name: f.name, path, category: folder, bytes: f.size });
     }
   }
