@@ -7,6 +7,7 @@ import { homeFor, requireUser } from '@/lib/session';
 import { SideNav } from '@/components/SideNav';
 import { NotificationBell } from '@/components/NotificationBell';
 import { TableRowLinks } from '@/components/TableRowLinks';
+import { MobileNavToggle } from '@/components/MobileNavToggle';
 
 const ROLE_LABEL = {
   PARTNER: 'Partner marketer',
@@ -29,6 +30,7 @@ export default async function PortalLayout({ children }: { children: React.React
   return (
     <div className="shell">
       <header className="topbar">
+        <MobileNavToggle />
         <Link href={homeFor(user.role)} className="brand">
           <img className="wordmark-logo" src={brand.logo} alt={brand.name} />
           <span className="brand-divider" aria-hidden="true" />
