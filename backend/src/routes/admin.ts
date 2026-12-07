@@ -324,7 +324,11 @@ adminRoutes.post('/requests/:id/decision', ...admin, async (ctx) => {
 
 const USER_SELECT = `SELECT u.id, u.name, u.email, u.role, u.active, u.last_login_at, u.created_at,
                             p.id AS partner_id, p.name AS partner_name, p.code AS partner_code,
-                            t.id AS tenant_id, t.name AS tenant_name
+                            t.id AS tenant_id, t.name AS tenant_name,
+                            COALESCE((SELECT json_agg(json_build_object('id', rp_p.id, 'name', rp_p.name, 'code', rp_p.code) ORDER BY rp_p.name)
+                                        FROM reviewer_partners rp
+                                        JOIN partners rp_p ON rp_p.id = rp.partner_id
+                                       WHERE rp.reviewer_id = u.id), '[]'::json) AS assigned_partners
                        FROM users u
                        LEFT JOIN partners p ON p.id = u.partner_id
                        LEFT JOIN tenants t ON t.id = u.tenant_id`;
@@ -336,10 +340,23 @@ const userOut = (u: Record<string, any>) => ({
   role: u.role,
   active: u.active,
   partner: u.partnerId ? { id: u.partnerId, name: u.partnerName, code: u.partnerCode } : null,
+  assignedPartners: (u.assignedPartners ?? []) as { id: number; name: string; code: string }[],
   tenant: u.tenantId ? { id: u.tenantId, name: u.tenantName } : null,
   lastLoginAt: u.lastLoginAt,
   createdAt: u.createdAt,
 });
+
+async function syncReviewerPartners(reviewerId: number, roleName: string, partnerIds: number[]) {
+  await db.run('DELETE FROM reviewer_partners WHERE reviewer_id = $1', [reviewerId]);
+  if (roleName !== 'REVIEWER' || !partnerIds.length) return;
+  const unique = [...new Set(partnerIds)];
+  await db.run(
+    `INSERT INTO reviewer_partners (reviewer_id, partner_id)
+     SELECT $1, id FROM partners WHERE id = ANY($2::int[])
+     ON CONFLICT DO NOTHING`,
+    [reviewerId, unique],
+  );
+}
 
 adminRoutes.get('/users', ...admin, async () => (await db.many(`${USER_SELECT} ORDER BY u.role, u.name`)).map(userOut));
 
@@ -354,6 +371,7 @@ const NewUser = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email.'),
   role: z.enum(ROLES),
   partnerId: z.number().int().nullable().optional(),
+  partnerIds: z.array(z.number().int().positive()).optional().default([]),
   password,
 });
 
@@ -372,6 +390,7 @@ adminRoutes.post('/users', ...admin, async (ctx) => {
     tenantId,
     await bcrypt.hash(b.password, 10),
   ]);
+  await syncReviewerPartners(user.id, b.role, b.partnerIds);
   await audit({ userId: ctx.me.id, tenantId, entity: 'user', entityId: user.id, action: `User created (${b.role})`, note: b.email });
   ctx.status = 201;
   return { id: user.id };
@@ -382,6 +401,7 @@ const EditUser = z.object({
   email: z.string().trim().toLowerCase().email('Enter a valid email.'),
   role: z.enum(ROLES),
   partnerId: z.number().int().nullable().optional(),
+  partnerIds: z.array(z.number().int().positive()).optional().default([]),
   active: z.boolean(),
 });
 
@@ -407,6 +427,7 @@ adminRoutes.put('/users/:id', ...admin, async (ctx) => {
     tenantId,
     id,
   ]);
+  await syncReviewerPartners(id, b.role, b.partnerIds);
   forgetUser(id);
   await audit({
     userId: ctx.me.id,

@@ -314,6 +314,13 @@ const userBody = (fd: FormData) => ({
   email: str(fd, 'email'),
   role: str(fd, 'role'),
   partnerId: str(fd, 'role') === 'PARTNER' && str(fd, 'partnerId') ? Number(str(fd, 'partnerId')) : null,
+  partnerIds:
+    str(fd, 'role') === 'REVIEWER'
+      ? fd
+          .getAll('partnerIds')
+          .map((v) => Number(v))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      : [],
 });
 
 export async function createUser(_prev: FormState, fd: FormData) {

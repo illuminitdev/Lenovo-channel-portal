@@ -50,6 +50,7 @@ export interface AdminUser {
   role: Role;
   active: boolean;
   partner: { id: number; name: string; code: string } | null;
+  assignedPartners?: { id: number; name: string; code: string }[];
   tenant: { id: number; name: string } | null;
   lastLoginAt: string | null;
   createdAt: string;
@@ -171,6 +172,7 @@ export function UserForm({
           defaultRole={user?.role ?? 'PARTNER'}
           defaultTenantId={user?.tenant?.id ?? workspaces[0]?.id ?? null}
           defaultPartnerId={user?.partner?.id ?? null}
+          defaultPartnerIds={user?.assignedPartners?.map((p) => p.id) ?? []}
           workspaces={workspaces}
           partners={partners.map((p) => ({ id: p.id, name: p.name, code: p.code, tenantId: p.tenantId }))}
           lockedAdmin={isSelf}
@@ -321,7 +323,7 @@ export function QuickAddPartnerUserForm({ partnerId, tenantId, action }: { partn
 }
 
 /** Quick form to add an internal programme reviewer. */
-export function QuickAddReviewerForm({ action }: { action: Action; workspaces?: { id: number; name: string }[] }) {
+export function QuickAddReviewerForm({ action, partners = [] }: { action: Action; workspaces?: { id: number; name: string }[]; partners?: AdminPartner[] }) {
   return (
     <ActionForm action={action}>
       <input type="hidden" name="role" value="REVIEWER" />
@@ -339,7 +341,23 @@ export function QuickAddReviewerForm({ action }: { action: Action; workspaces?: 
           <input id="rv-password" name="password" type="text" required minLength={8} defaultValue="Reviewer2026!" />
         </div>
       </div>
-      <p className="muted small">Reviewers audit and approve MDF funding requests, creative assets, and reimbursement claims.</p>
+      {partners.length > 0 && (
+        <div className="field">
+          <label>Assigned partner organisations</label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 8, padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 'var(--radius)', background: 'var(--surface-alt)' }}>
+            {partners.map((p) => (
+              <label key={p.id} className="check" style={{ padding: '2px 0', margin: 0, fontSize: 13 }}>
+                <input type="checkbox" name="partnerIds" value={p.id} />
+                <span>
+                  {p.name} ({p.code})
+                </span>
+              </label>
+            ))}
+          </div>
+          <small className="muted">Unassigned reviewers see no partners.</small>
+        </div>
+      )}
+      <p className="muted small">Reviewers audit and approve MDF funding requests, creative assets, and reimbursement claims for their assigned partners.</p>
       <div className="actions">
         <Submit>Create reviewer →</Submit>
         <DialogCancel />
