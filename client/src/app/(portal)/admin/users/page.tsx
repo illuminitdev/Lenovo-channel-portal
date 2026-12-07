@@ -107,7 +107,19 @@ async function UsersTab({ meId, q, params }: { meId: number; q: string; params: 
                     </small>
                   </td>
                   <td>{ROLE_LABELS[u.role]}</td>
-                  <td>{u.partner ? u.partner.name : <span className="muted">{u.role === 'PARTNER' ? 'None' : 'Programme team'}</span>}</td>
+                  <td>
+                    {u.partner ? (
+                      u.partner.name
+                    ) : u.role === 'REVIEWER' ? (
+                      u.assignedPartners?.length ? (
+                        u.assignedPartners.map((p) => p.name).join(', ')
+                      ) : (
+                        <span className="muted">No partners assigned</span>
+                      )
+                    ) : (
+                      <span className="muted">{u.role === 'PARTNER' ? 'None' : 'Programme team'}</span>
+                    )}
+                  </td>
                   <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                   <td>
                     <Badge>{u.active ? 'Active' : 'Deactivated'}</Badge>

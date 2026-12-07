@@ -16,10 +16,12 @@ export default async function CampaignIndex({ params }: { params: Promise<{ fid:
       ? item.status === 'Draft'
         ? 1
         : 2
-      : !c || !c.assetsApproved
-        ? 3
-        : hasClaim || (c.resultsReady && c.evidenceComplete)
-          ? 5
-          : 4;
+      : hasClaim
+        ? 5
+        : !c || !c.assetsApproved
+          ? 3
+          : c.resultsReady && c.evidenceComplete
+            ? 5
+            : 4;
   redirect(`/campaigns/${fid}/${step}`);
 }

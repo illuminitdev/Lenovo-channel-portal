@@ -79,8 +79,8 @@ async function notificationsFor(user: AuthUser) {
              AND r.action NOT IN ('Created', 'Draft saved')
              AND (r.user_id IS NULL OR r.user_id NOT IN (SELECT id FROM users WHERE partner_id = $1))`;
   } else if (user.role === 'REVIEWER') {
-    params.push(user.id, user.tenantId);
-    where = `r.entity IN ('funding','assets','claim','benefit','points') AND r.tenant_id = $2 AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    params.push(user.id, user.tenantId, user.assignedPartnerIds);
+    where = `r.entity IN ('funding','assets','claim','benefit','points') AND r.tenant_id = $2 AND r.partner_id = ANY($3::int[]) AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
   } else {
     params.push(user.id);
     where = `r.entity IN ('user','partner','settings','access_request','tenant') AND (r.user_id IS NULL OR r.user_id <> $1)`;

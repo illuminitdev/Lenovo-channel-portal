@@ -13,6 +13,7 @@ export interface AuthUser {
   role: Role;
   partnerId: number | null;
   tenantId: number | null;
+  assignedPartnerIds: number[];
 }
 
 export const COOKIE = 'cs_session';
@@ -52,7 +53,21 @@ export const auth: Step = async (ctx) => {
   if (user.tenantId && user.tenantStatus && user.tenantStatus !== 'Active') {
     throw unauthorized('This company workspace has been suspended.');
   }
-  ctx.user = { id: user.id, email: user.email, name: user.name, role: user.role, partnerId: user.partnerId, tenantId: user.tenantId };
+  const assignedPartnerIds =
+    user.role === 'REVIEWER'
+      ? (await db.many<{ partnerId: number }>('SELECT partner_id FROM reviewer_partners WHERE reviewer_id = $1 ORDER BY partner_id', [user.id])).map(
+          (r) => r.partnerId,
+        )
+      : [];
+  ctx.user = {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    partnerId: user.partnerId,
+    tenantId: user.tenantId,
+    assignedPartnerIds,
+  };
   userCache.set(userId, { user: ctx.user, expires: Date.now() + USER_CACHE_MS });
 };
 
@@ -70,9 +85,13 @@ export const role =
     if (!ctx.user || !roles.includes(ctx.user.role)) throw forbidden();
   };
 
-/** Partners may only touch their own organisation's records. Reviewers and admins see all. */
+/** Partners may only touch their own organisation's records; reviewers only their assigned partners; admins see all. */
 export function assertPartnerAccess(user: AuthUser, partnerId: number) {
-  if (user.role === 'REVIEWER' || user.role === 'ADMIN') return;
+  if (user.role === 'ADMIN') return;
+  if (user.role === 'REVIEWER') {
+    if (!user.assignedPartnerIds.includes(partnerId)) throw forbidden();
+    return;
+  }
   if (user.partnerId !== partnerId) throw forbidden();
 }
 

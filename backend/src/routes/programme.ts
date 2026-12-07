@@ -30,8 +30,8 @@ programmeRoutes.get('/partners', auth, role('REVIEWER'), (ctx) =>
     `SELECT p.*,
             COALESCE((SELECT SUM(points) FROM points_entries e WHERE e.partner_id = p.id AND e.status IN ('Approved', 'Scheduled', 'Completed')), 0)::int AS points,
             (SELECT COUNT(*) FROM benefit_requests r WHERE r.partner_id = p.id AND r.status = 'Pending')::int AS pending_benefits
-       FROM partners p WHERE p.tenant_id = $1 ORDER BY p.code`,
-    [ownTenantId(ctx.me)],
+       FROM partners p WHERE p.tenant_id = $1 AND p.id = ANY($2::int[]) ORDER BY p.code`,
+    [ownTenantId(ctx.me), ctx.me.assignedPartnerIds],
   ),
 );
 
@@ -98,9 +98,11 @@ programmeRoutes.get('/benefits', auth, async (ctx) => {
     `SELECT r.id, b.name AS benefit, p.name AS partner, r.note, r.quarter, r.status,
             r.decision_note, r.scheduled_date, r.meeting_link, r.completed_at, r.created_at
        FROM benefit_requests r JOIN benefit_items b ON b.id = r.benefit_id JOIN partners p ON p.id = r.partner_id
-      WHERE p.tenant_id = $1 ${user.role === 'PARTNER' ? 'AND r.partner_id = $2' : ''}
+      WHERE p.tenant_id = $1 ${
+        user.role === 'PARTNER' ? 'AND r.partner_id = $2' : user.role === 'REVIEWER' ? 'AND r.partner_id = ANY($2::int[])' : ''
+      }
       ORDER BY r.created_at DESC`,
-    user.role === 'PARTNER' ? [tenantId, user.partnerId] : [tenantId],
+    user.role === 'PARTNER' ? [tenantId, user.partnerId] : user.role === 'REVIEWER' ? [tenantId, user.assignedPartnerIds] : [tenantId],
   );
   return {
     quarter,
@@ -171,10 +173,11 @@ programmeRoutes.post('/benefits/requests/:id/decision', auth, role('REVIEWER'), 
   const { decision, note, scheduledDate, meetingLink } = BenefitDecision.parse(await ctx.json());
   const tenantId = ownTenantId(ctx.me);
   const r = await db.maybe(
-    `SELECT r.id, r.status FROM benefit_requests r JOIN partners p ON p.id = r.partner_id WHERE r.id = $1 AND p.tenant_id = $2`,
+    `SELECT r.id, r.partner_id, r.status FROM benefit_requests r JOIN partners p ON p.id = r.partner_id WHERE r.id = $1 AND p.tenant_id = $2`,
     [ctx.param('id'), tenantId],
   );
   if (!r) throw notFound();
+  assertPartnerAccess(ctx.me, r.partnerId);
   if (r.status !== 'Pending') throw conflict('Only pending requests can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');
 
@@ -204,12 +207,13 @@ programmeRoutes.post('/benefits/requests/:id/progress', auth, role('REVIEWER'), 
   const b = BenefitProgress.parse(await ctx.json());
   const tenantId = ownTenantId(ctx.me);
   const r = await db.maybe(
-    `SELECT r.id, r.status, r.scheduled_date, r.meeting_link, r.decision_note
+    `SELECT r.id, r.partner_id, r.status, r.scheduled_date, r.meeting_link, r.decision_note
        FROM benefit_requests r JOIN partners p ON p.id = r.partner_id
       WHERE r.id = $1 AND p.tenant_id = $2`,
     [ctx.param('id'), tenantId],
   );
   if (!r) throw notFound();
+  assertPartnerAccess(ctx.me, r.partnerId);
   if (!['Approved', 'Scheduled'].includes(r.status)) throw conflict('Only approved or scheduled benefit requests can be updated.');
 
   const scheduledDate = b.scheduledDate || r.scheduledDate || null;
@@ -250,9 +254,11 @@ programmeRoutes.get('/rewards', auth, async (ctx) => {
       `SELECT e.id, p.name AS partner, e.points, e.reason, e.status, e.decision_note,
               e.scheduled_date, e.meeting_link, e.completed_at, e.created_at
          FROM points_entries e JOIN partners p ON p.id = e.partner_id
-        WHERE p.tenant_id = $1 AND e.kind = 'redeem' AND e.status <> 'Pending'
+        WHERE p.tenant_id = $1 AND e.kind = 'redeem' AND e.status <> 'Pending' ${
+          ctx.me.role === 'REVIEWER' ? 'AND e.partner_id = ANY($2::int[])' : ''
+        }
         ORDER BY e.created_at DESC, e.id DESC`,
-      [tenantId],
+      ctx.me.role === 'REVIEWER' ? [tenantId, ctx.me.assignedPartnerIds] : [tenantId],
     );
     return { items, pointsPerActivity, balance: null, available: null, entries: [], redemptions };
   }
@@ -458,6 +464,7 @@ programmeRoutes.post('/rewards/entries/:id/decision', auth, role('REVIEWER'), as
     [ctx.param('id'), tenantId],
   );
   if (!e) throw notFound();
+  assertPartnerAccess(ctx.me, e.partnerId);
   if (e.status !== 'Pending') throw conflict('Only pending entries can be decided.');
   if (decision === 'Rejected' && !note) throw badRequest('Give the partner a reason.');
   if (decision === 'Approved' && e.kind === 'redeem' && (await pointsFor(e.partnerId)).balance + e.points < 0) throw conflict('The partner no longer has enough points.');
@@ -486,6 +493,7 @@ programmeRoutes.post('/rewards/entries/:id/progress', auth, role('REVIEWER'), as
     [ctx.param('id'), tenantId],
   );
   if (!e) throw notFound();
+  assertPartnerAccess(ctx.me, e.partnerId);
   if (e.kind !== 'redeem') throw badRequest('Only reward redemptions can be scheduled or completed.');
   if (!['Approved', 'Scheduled'].includes(e.status)) throw conflict('Only approved or scheduled redemptions can be updated.');
 
