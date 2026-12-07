@@ -21,12 +21,14 @@ const MANAGEABLE_ROLES: [Role, string][] = [
 export function RoleFields({
   defaultRole,
   defaultPartnerId,
+  defaultPartnerIds = [],
   partners,
   lockedAdmin,
 }: {
   defaultRole: Role;
   defaultTenantId?: number | null;
   defaultPartnerId?: number | null;
+  defaultPartnerIds?: number[];
   workspaces?: { id: number; name: string }[];
   partners: { id: number; name: string; code: string; tenantId?: number }[];
   lockedAdmin?: boolean;
@@ -79,10 +81,29 @@ export function RoleFields({
             </div>
           )}
         </div>
+      ) : role === 'REVIEWER' ? (
+        <div className="field" style={{ gridColumn: '1 / -1' }}>
+          <label>Assigned partner organisations</label>
+          {partners.length ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 'var(--radius)', background: 'var(--surface-alt)' }}>
+              {partners.map((p) => (
+                <label key={p.id} className="check" style={{ padding: '2px 0', margin: 0, fontSize: 13 }}>
+                  <input type="checkbox" name="partnerIds" value={p.id} defaultChecked={defaultPartnerIds.includes(p.id)} />
+                  <span>
+                    {p.name} ({p.code})
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-hint">No partner organisations yet.</div>
+          )}
+          <small className="muted">Reviewers only see and decide items for their assigned partners. Unassigned reviewers see no partners.</small>
+        </div>
       ) : (
         <div className="field">
           <label>Organisation</label>
-          <input value={role === 'ADMIN' ? 'Lenovo administration' : 'Lenovo programme team'} readOnly />
+          <input value="Lenovo administration" readOnly />
         </div>
       )}
     </>

@@ -57,6 +57,10 @@ fundingRoutes.get('/', auth, async (ctx) => {
     conditions.push(`f.partner_id = $${params.length}`);
   } else {
     conditions.push(`f.status <> 'Draft'`);
+    if (user.role === 'REVIEWER') {
+      params.push(user.assignedPartnerIds);
+      conditions.push(`f.partner_id = ANY($${params.length}::int[])`);
+    }
   }
   if (quarter && quarter !== 'all') {
     params.push(quarter);

@@ -6,7 +6,7 @@ import { Badge, FilterBar, Flash, Metric, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { createUser } from '@/lib/actions';
-import { QuickAddReviewerForm, type AdminUser, type AdminWorkspace } from '../shared';
+import { QuickAddReviewerForm, type AdminPartner, type AdminUser, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Programme reviewers' };
 
@@ -19,9 +19,10 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
   const q = (params.q ?? '').toLowerCase();
   const status = params.status ?? '';
 
-  const [allUsers, workspaces] = await Promise.all([
+  const [allUsers, workspaces, partners] = await Promise.all([
     apiGet<AdminUser[]>('/admin/users'),
     apiGet<AdminWorkspace[]>('/admin/workspaces'),
+    apiGet<AdminPartner[]>('/admin/partners'),
   ]);
   const reviewers = allUsers.filter((u) => u.role === 'REVIEWER');
   const filtered = reviewers.filter(
@@ -47,7 +48,7 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
             title="Add a programme reviewer"
             sub="Provision a reviewer account with access to the review queue and decision tools."
           >
-            <QuickAddReviewerForm action={createUser} workspaces={workspaces} />
+            <QuickAddReviewerForm action={createUser} workspaces={workspaces} partners={partners} />
           </ModalTrigger>
         }
       />
@@ -81,7 +82,7 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
               <tr>
                 <th>Reviewer</th>
                 <th>Role</th>
-                <th>Scope</th>
+                <th>Assigned partners</th>
                 <th>Last sign-in</th>
                 <th>Status</th>
                 <th />
@@ -95,7 +96,13 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
                     <small>{u.email}</small>
                   </td>
                   <td>Programme reviewer</td>
-                  <td>Programme team · Global</td>
+                  <td>
+                    {u.assignedPartners?.length ? (
+                      u.assignedPartners.map((p) => p.name).join(', ')
+                    ) : (
+                      <span className="muted">No partners assigned</span>
+                    )}
+                  </td>
                   <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                   <td>
                     <Badge>{u.active ? 'Active' : 'Deactivated'}</Badge>

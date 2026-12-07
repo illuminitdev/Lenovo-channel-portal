@@ -16,6 +16,9 @@ async function buildReport(ctx: Ctx) {
   if (user.role === 'PARTNER') {
     params.push(user.partnerId);
     conditions.push(`f.partner_id = $${params.length}`);
+  } else if (user.role === 'REVIEWER') {
+    params.push(user.assignedPartnerIds);
+    conditions.push(`f.partner_id = ANY($${params.length}::int[])`);
   }
   if (quarter && quarter !== 'all') {
     params.push(quarter);
