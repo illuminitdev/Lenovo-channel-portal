@@ -18,6 +18,23 @@ export async function sessionToken() {
   return (await cookies()).get(SESSION_COOKIE)?.value;
 }
 
+export async function fetchApi(url: string, init: RequestInit): Promise<Response> {
+  const canRetry = (init.method ?? 'GET').toUpperCase() === 'GET';
+  const maxAttempts = canRetry ? 15 : 1;
+  let lastErr: unknown;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      lastErr = err;
+      if (i === maxAttempts - 1) break;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  console.error('fetchApi failed:', url, lastErr);
+  throw new ApiError(503, 'The backend API is not reachable. Is it running?');
+}
+
 async function request(method: string, path: string, body?: unknown | FormData) {
   const token = await sessionToken();
   const headers: Record<string, string> = {};
@@ -28,12 +45,7 @@ async function request(method: string, path: string, body?: unknown | FormData) 
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  let res: Response;
-  try {
-    res = await fetch(API_URL + path, { method, headers, body: payload, cache: 'no-store' });
-  } catch {
-    throw new ApiError(503, 'The backend API is not reachable. Is it running?');
-  }
+  const res = await fetchApi(API_URL + path, { method, headers, body: payload, cache: 'no-store' });
   if (!res.ok) {
     let message = `Request failed (${res.status}).`;
     try {
