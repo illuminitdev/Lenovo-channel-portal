@@ -49,7 +49,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Metric label="Funding approved" value={money(d.funding.approvedAmount)} note={`${d.funding.total} requests · ${d.funding.submitted} in review`} />
       </div>
       <div className="grid">
-        <section className="panel flush">
+        <section id="recent-activity" className="panel flush" style={{ scrollMarginTop: 76 }}>
           <div className="panelhead">
             <h2>Recent activity</h2>
             <span className="muted small">
@@ -96,7 +96,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
               </span>
               <div style={{ display: 'flex', gap: '8px' }}>
                 {d.pagination.page > 1 ? (
-                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page - 1}`}>
+                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page - 1}#recent-activity`}>
                     ← Previous
                   </Link>
                 ) : (
@@ -105,7 +105,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
                   </button>
                 )}
                 {d.pagination.page < d.pagination.totalPages ? (
-                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page + 1}`}>
+                  <Link className="btn secondary" style={{ padding: '5px 14px', fontSize: '12px' }} href={`/admin?page=${d.pagination.page + 1}#recent-activity`}>
                     Next →
                   </Link>
                 ) : (
