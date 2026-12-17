@@ -7,6 +7,7 @@ import type { Budget, Funding, HistoryEntry, Kit, ProgrammeSettings } from '@/li
 import { Badge, Crumbs, History, Kv, Note, PageHead } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/forms';
 import { DecisionForm } from '@/components/DecisionForm';
+import { KitPicker } from './KitPicker';
 
 /** New request (id = null) or an existing one. Editable by the partner while Draft or Changes requested. */
 export async function RequestPage({ id }: { id: number | null }) {
@@ -53,22 +54,12 @@ export async function RequestPage({ id }: { id: number | null }) {
           <h2>Proposed activity</h2>
           <ActionForm action={saveFunding.bind(null, id)}>
             <fieldset disabled={!editable}>
+              <KitPicker kits={kits} defaultKitId={v.kitId} editable={editable} />
               <div className="field">
                 <label htmlFor="f-title">Activity name</label>
                 <input id="f-title" name="title" required maxLength={100} defaultValue={v.title} />
               </div>
               <div className="fields">
-                <div className="field">
-                  <label htmlFor="f-kit">Campaign kit</label>
-                  <select id="f-kit" name="kitId" defaultValue={String(v.kitId)}>
-                    <option value="">No kit / own activity</option>
-                    {kits.map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
                 <div className="field">
                   <label htmlFor="f-type">Campaign type</label>
                   <select id="f-type" name="type" defaultValue={v.type}>
@@ -143,6 +134,10 @@ export async function RequestPage({ id }: { id: number | null }) {
           <section className="panel">
             <h3>Request summary</h3>
             <Kv k="Partner" v={item?.partner.name ?? user.partner?.name} />
+            <Kv
+              k="Campaign kit"
+              v={item?.kit ? <Link href={`/library/${item.kit.slug}`}>{item.kit.title}</Link> : 'No kit / own activity'}
+            />
             {item && <Kv k="Requested" v={money(item.amount)} />}
             <Kv k="Quarter" v={quarterLabel(v.quarter)} />
             <Kv k="Execution date" v={dateLabel(v.date)} />

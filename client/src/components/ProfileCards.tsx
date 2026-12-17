@@ -8,8 +8,6 @@ import { PasswordInput } from './PasswordInput';
 
 type Action = (prev: FormState, fd: FormData) => Promise<FormState>;
 
-const FOCUSES = ['ThinkPad workplace', 'ThinkSystem infrastructure', 'ThinkStation creators'];
-
 /** Pencil / close button shown in a panel's top-right corner. */
 function EditToggle({ editing, onClick, label }: { editing: boolean; onClick: () => void; label: string }) {
   return (
@@ -60,11 +58,14 @@ export function ProfileCard({ action, values }: { action: Action; values: Profil
             </div>
             <div className="field">
               <label htmlFor="p-focus">Solution focus</label>
-              <select id="p-focus" name="focus" defaultValue={values.focus}>
-                {FOCUSES.map((f) => (
-                  <option key={f}>{f}</option>
-                ))}
-              </select>
+              <input
+                id="p-focus"
+                name="focus"
+                required
+                maxLength={80}
+                placeholder="e.g. Cloud infrastructure, Workplace devices"
+                defaultValue={values.focus}
+              />
             </div>
           </div>
           <div className="field">

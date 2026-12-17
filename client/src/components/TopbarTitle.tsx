@@ -21,7 +21,7 @@ const TITLES: [RegExp, Title | ((role: Role) => Title)][] = [
   [/^\/review$/, ['Review queue', 'Funding, assets and claims waiting for a decision.']],
   [/^\/partners\/\d+$/, ['Partner profile', 'Organisation, contacts, segment and points.']],
   [/^\/partners$/, ['Partner network', 'Every partner organisation in the programme.']],
-  [/^\/profile$/, ['Our profile', 'Your organisation, contacts and programme segment.']],
+  [/^\/profile$/, (role) => (role === 'REVIEWER' ? ['Profile', 'Your reviewer account details and sign-in password.'] : ['Profile', 'Your organisation, contacts and programme segment.'])],
   [/^\/benefits/, ['Benefits', 'Programme support you can request.']],
   [/^\/rewards$/, ['Rewards', 'Earn points for approved activity and redeem them.']],
   [/^\/administration$/, ['Administration', 'Decide partner benefit and reward requests.']],
@@ -37,7 +37,11 @@ const TITLES: [RegExp, Title | ((role: Role) => Title)][] = [
   [/^\/admin\/library\/\d+$/, ['Edit campaign kit', 'Update kit details, assets and metadata.']],
   [/^\/admin\/library$/, ['Campaign library', 'Create and manage approved campaign kits for partners.']],
   [/^\/admin\/settings$/, ['Settings', 'Programme rules used across the portal.']],
-  [/^\/admin\/profile$/, ['Profile', 'Your Lenovo admin account and sign-in password.']],
+  [/^\/admin\/profile$/, ['Profile', 'Your admin account and sign-in password.']],
+  [/^\/main-admin\/new$/, ['Add admin', 'Create an admin account and send a login invite.']],
+  [/^\/main-admin\/profile$/, ['Profile', 'Your Super Admin account and sign-in password.']],
+  [/^\/main-admin\/\d+$/, ['Manage admin', 'Account details, password, and portal visibility.']],
+  [/^\/main-admin$/, ['Admins', 'Create and manage admin accounts.']],
 ];
 
 export function TopbarTitle({ role }: { role: Role }) {

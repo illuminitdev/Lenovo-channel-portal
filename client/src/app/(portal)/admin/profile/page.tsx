@@ -4,7 +4,7 @@ import { dateLabel } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, PageHead } from '@/components/ui';
 import { PasswordCard } from '@/components/ProfileCards';
-import { ROLE_LABELS, type AdminUser } from '../shared';
+import { ROLE_LABELS, userStatus, type AdminUser } from '../shared';
 
 export const metadata = { title: 'Profile' };
 
@@ -16,7 +16,7 @@ export default async function AdminProfilePage() {
 
   return (
     <>
-      <PageHead role={me.role} title="Profile" sub="Your Lenovo admin account and sign-in password." />
+      <PageHead role={me.role} title="Profile" sub="Your admin account and sign-in password." />
       <div className="grid">
         <section className="panel">
           <div className="panelhead plain">
@@ -36,14 +36,14 @@ export default async function AdminProfilePage() {
           </div>
           <div className="kv">
             <span>Organisation</span>
-            <strong>Programme team</strong>
+            <strong>{self?.tenant?.name ?? me.tenant?.name ?? 'Programme team'}</strong>
           </div>
           {self && (
             <>
               <div className="kv">
                 <span>Status</span>
                 <strong>
-                  <Badge>{self.active ? 'Active' : 'Deactivated'}</Badge>
+                  <Badge>{userStatus(self)}</Badge>
                 </strong>
               </div>
               <div className="kv">

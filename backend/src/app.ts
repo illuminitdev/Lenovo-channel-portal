@@ -13,6 +13,7 @@ import { reviewRoutes } from './routes/reviews';
 import { reportRoutes } from './routes/reports';
 import { programmeRoutes } from './routes/programme';
 import { adminRoutes } from './routes/admin';
+import { mainAdminRoutes } from './routes/mainAdmin';
 import { notificationRoutes } from './routes/notifications';
 
 const api = new Router()
@@ -27,6 +28,7 @@ const api = new Router()
   .use('/api/reviews', reviewRoutes)
   .use('/api/reports', reportRoutes)
   .use('/api/admin', adminRoutes)
+  .use('/api/main-admin', mainAdminRoutes)
   .use('/api/notifications', notificationRoutes)
   .use('/api', programmeRoutes);
 

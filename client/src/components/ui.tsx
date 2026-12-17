@@ -5,10 +5,11 @@ import type { ReactNode } from 'react';
 import { QUARTERS, fileSize, quarterLabel } from '@/lib/format';
 import type { FileInfo, Role } from '@/lib/types';
 import { AutoSubmitSelect } from './forms';
+import { FlashBanner } from './FlashBanner';
 
 export function Badge({ children }: { children: string }) {
   const t = children;
-  const tone = /Rejected|Suspended/i.test(t)
+  const tone = /Rejected|Suspended|Paused/i.test(t)
     ? 'red'
     : /Approved|Complete|Ready|Recorded|Paid|Attached|Active|In use|reported/i.test(t)
       ? 'green'
@@ -42,8 +43,8 @@ export function PageHead({
     eyebrow ??
     (role === 'REVIEWER'
       ? 'Programme review'
-      : role === 'ADMIN'
-        ? 'Lenovo administration'
+      : role === 'ADMIN' || role === 'SUPER_ADMIN'
+        ? 'Portal administration'
         : 'Partner workspace');
 
   return (
@@ -119,11 +120,7 @@ export function Check({ done, children }: { done: boolean; children: ReactNode }
 
 /** Page-level success banner driven by a query string (after a redirect). */
 export function Flash({ message }: { message?: string }) {
-  return message ? (
-    <p className="success banner" role="status">
-      {message}
-    </p>
-  ) : null;
+  return message ? <FlashBanner message={message} /> : null;
 }
 
 /**

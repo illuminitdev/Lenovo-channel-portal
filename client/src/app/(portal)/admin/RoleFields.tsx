@@ -7,12 +7,18 @@ import type { Role } from '@/lib/types';
 const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Lenovo admin',
+  ADMIN: 'Admin',
+  SUPER_ADMIN: 'Super admin',
 };
 
-const MANAGEABLE_ROLES: [Role, string][] = [
+const BASE_ROLES: [Role, string][] = [
   ['PARTNER', 'Partner marketer'],
   ['REVIEWER', 'Programme reviewer'],
+];
+
+const SUPER_ADMIN_CREATABLE_ROLES: [Role, string][] = [
+  ...BASE_ROLES,
+  ['ADMIN', 'Admin'],
 ];
 
 /**
@@ -24,6 +30,7 @@ export function RoleFields({
   defaultPartnerIds = [],
   partners,
   lockedAdmin,
+  canManageAdmins,
 }: {
   defaultRole: Role;
   defaultTenantId?: number | null;
@@ -32,22 +39,25 @@ export function RoleFields({
   workspaces?: { id: number; name: string }[];
   partners: { id: number; name: string; code: string; tenantId?: number }[];
   lockedAdmin?: boolean;
+  canManageAdmins?: boolean;
 }) {
-  const isAdmin = lockedAdmin || defaultRole === 'ADMIN';
-  const [role, setRole] = useState<Role>(isAdmin ? 'ADMIN' : defaultRole);
+  const effectiveRole: Role = canManageAdmins && defaultRole !== 'SUPER_ADMIN' ? 'ADMIN' : defaultRole;
+  const isLockedRole = lockedAdmin || effectiveRole === 'SUPER_ADMIN' || effectiveRole === 'ADMIN';
+  const [role, setRole] = useState<Role>(effectiveRole);
+  const roleOptions = BASE_ROLES;
 
   return (
     <>
       <div className="field">
         <label htmlFor="u-role">Role</label>
-        {isAdmin ? (
+        {isLockedRole ? (
           <>
-            <input type="hidden" name="role" value="ADMIN" />
-            <input id="u-role" value={ROLE_LABELS.ADMIN} readOnly disabled style={{ opacity: 0.8 }} />
+            <input type="hidden" name="role" value={effectiveRole} />
+            <input id="u-role" value={ROLE_LABELS[effectiveRole]} readOnly disabled style={{ opacity: 0.8 }} />
           </>
         ) : (
           <select id="u-role" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {MANAGEABLE_ROLES.map(([v, l]) => (
+            {roleOptions.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>
@@ -103,7 +113,7 @@ export function RoleFields({
       ) : (
         <div className="field">
           <label>Organisation</label>
-          <input value="Lenovo administration" readOnly />
+          <input value="Portal administration" readOnly />
         </div>
       )}
     </>

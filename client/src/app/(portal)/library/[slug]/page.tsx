@@ -107,9 +107,11 @@ export default async function KitPage({ params }: { params: Promise<{ slug: stri
                 <br />
                 Valid until {kit.expiry}
               </p>
-              <Link className="btn secondary" href="/enablement">
-                {learned ? 'View enablement' : 'Start enablement'}
-              </Link>
+              {!learned && (
+                <Link className="btn secondary" href="/enablement">
+                  Start enablement
+                </Link>
+              )}
             </div>
           )}
           <div className="panel">

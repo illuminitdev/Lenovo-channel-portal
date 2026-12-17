@@ -4,7 +4,7 @@ import { env } from './env';
 import { forbidden, parseCookies, unauthorized } from './lib/http';
 import type { Ctx, Step } from './lib/router';
 
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export interface AuthUser {
   id: number;
@@ -87,7 +87,7 @@ export const role =
 
 /** Partners may only touch their own organisation's records; reviewers only their assigned partners; admins see all. */
 export function assertPartnerAccess(user: AuthUser, partnerId: number) {
-  if (user.role === 'ADMIN') return;
+  if (user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') return;
   if (user.role === 'REVIEWER') {
     if (!user.assignedPartnerIds.includes(partnerId)) throw forbidden();
     return;

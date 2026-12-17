@@ -7,7 +7,7 @@ import { requireUser } from '@/lib/session';
 import { Badge, Kv, PageHead } from '@/components/ui';
 import { ActionForm, Submit } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
-import { PartnerForm, QuickAddPartnerUserForm, type AdminPartner, type AdminWorkspace } from '../../shared';
+import { PartnerForm, QuickAddPartnerUserForm, userStatus, type AdminPartner, type AdminWorkspace } from '../../shared';
 
 export const metadata = { title: 'Manage organisation' };
 
@@ -76,7 +76,7 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
                         </td>
                         <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                         <td>
-                          <Badge>{u.active ? 'Active' : 'Deactivated'}</Badge>
+                          <Badge>{userStatus(u)}</Badge>
                         </td>
                         <td>
                           <Link href={`/admin/users/${u.id}`}>Manage →</Link>

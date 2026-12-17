@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { db } from '../db';
 import { COOKIE, SESSION_SECONDS, auth, signToken } from '../auth';
@@ -6,6 +7,7 @@ import { env } from '../env';
 import { HttpError } from '../lib/http';
 import { Router, type Ctx } from '../lib/router';
 import { audit } from '../services/audit';
+import { sendPasswordResetEmail } from '../services/email';
 
 export const authRoutes = new Router();
 
@@ -95,56 +97,6 @@ authRoutes.get('/workspaces', async () =>
   db.many(`SELECT id, name FROM tenants WHERE status = 'Active' ORDER BY name`),
 );
 
-authRoutes.get('/companies', async () =>
-  db.many(
-    `SELECT p.id, p.name
-       FROM partners p
-       JOIN tenants t ON t.id = p.tenant_id
-      WHERE t.status = 'Active' AND p.status IN ('Active', 'Invited')
-      ORDER BY p.name`,
-  ),
-);
-
-const RegisterBody = z.object({
-  name: z.string().trim().min(1, 'Full name is required.').max(80),
-  email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
-  role: z.enum(['PARTNER', 'REVIEWER']).default('PARTNER'),
-  company: z.string().trim().max(80).optional().default(''),
-  password: z.string().min(8, 'Password must be at least 8 characters.').max(200),
-});
-
-/** Public signup: submits a Partner or Reviewer access request for Lenovo Admin approval. */
-authRoutes.post('/register', async (ctx) => {
-  rateLimit(ctx);
-  const body = RegisterBody.parse(await ctx.json());
-  if (body.role === 'PARTNER' && !body.company) {
-    throw new HttpError(400, 'Company / partner organisation name is required.');
-  }
-  const tenant = await db.one(`SELECT id, name FROM tenants ORDER BY id LIMIT 1`);
-  if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [body.email])) {
-    throw new HttpError(409, 'An account with this email already exists. Try signing in.');
-  }
-  if (await db.maybe(`SELECT id FROM tenant_access_requests WHERE lower(email) = lower($1) AND status = 'Pending'`, [body.email])) {
-    throw new HttpError(409, 'An access request for this email is already pending approval.');
-  }
-  const hash = await bcrypt.hash(body.password, 10);
-  const saved = await db.one(
-    `INSERT INTO tenant_access_requests (name, email, requested_role, tenant_id, company_name, password_hash)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [body.name, body.email, body.role, tenant.id, body.role === 'PARTNER' ? body.company : null, hash],
-  );
-  await audit({
-    tenantId: tenant.id,
-    entity: 'access_request',
-    entityId: saved.id,
-    action: `Access requested (${body.role})`,
-    toStatus: 'Pending',
-    note: `${body.role === 'PARTNER' ? body.company : 'Programme team'} · ${body.email}`,
-  });
-  ctx.status = 201;
-  return { ok: true, id: saved.id };
-});
-
 authRoutes.post('/logout', (ctx) => {
   ctx.res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
   return { ok: true };
@@ -166,5 +118,53 @@ authRoutes.post('/password', auth, async (ctx) => {
   if (body.currentPassword === body.newPassword) throw new HttpError(400, 'Choose a new password that is different from the current one.');
   await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(body.newPassword, 10), ctx.me.id]);
   await audit({ userId: ctx.me.id, entity: 'user', entityId: ctx.me.id, action: 'Password changed', note: ctx.me.email });
+  return { ok: true };
+});
+
+const ForgotPasswordBody = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address.'),
+});
+
+/** Public: sends a 30-minute single-use password reset link if the account exists and is active. */
+authRoutes.post('/forgot-password', async (ctx) => {
+  rateLimit(ctx);
+  const { email } = ForgotPasswordBody.parse(await ctx.json());
+  const user = await db.maybe('SELECT id, name, email, active, password_hash FROM users WHERE lower(email) = lower($1)', [email]);
+  if (user && user.active) {
+    const token = jwt.sign(
+      { sub: String(user.id), purpose: 'password_reset', pwd: String(user.passwordHash).slice(-12) },
+      env.jwtSecret,
+      { expiresIn: '30m' },
+    );
+    const resetUrl = `${env.appUrl}/reset-password?token=${encodeURIComponent(token)}`;
+    await sendPasswordResetEmail({ to: user.email, name: user.name, resetUrl });
+  }
+  return { ok: true };
+});
+
+const ResetPasswordBody = z.object({
+  token: z.string().min(1, 'Reset link is invalid or missing.'),
+  newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(200),
+});
+
+/** Public: completes a password reset using a valid, unused reset token. */
+authRoutes.post('/reset-password', async (ctx) => {
+  rateLimit(ctx);
+  const { token, newPassword } = ResetPasswordBody.parse(await ctx.json());
+  let payload: jwt.JwtPayload;
+  try {
+    payload = jwt.verify(token, env.jwtSecret) as jwt.JwtPayload;
+  } catch {
+    throw new HttpError(400, 'This password reset link has expired or is invalid. Request a new one.');
+  }
+  if (payload.purpose !== 'password_reset' || !payload.sub || !payload.pwd) {
+    throw new HttpError(400, 'This password reset link is invalid.');
+  }
+  const user = await db.maybe('SELECT id, email, active, password_hash FROM users WHERE id = $1', [Number(payload.sub)]);
+  if (!user || !user.active || String(user.passwordHash).slice(-12) !== payload.pwd) {
+    throw new HttpError(400, 'This password reset link has already been used or is no longer valid.');
+  }
+  await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [await bcrypt.hash(newPassword, 10), user.id]);
+  await audit({ userId: user.id, entity: 'user', entityId: user.id, action: 'Password reset via email', note: user.email });
   return { ok: true };
 });

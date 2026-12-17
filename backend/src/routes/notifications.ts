@@ -82,8 +82,13 @@ async function notificationsFor(user: AuthUser) {
     params.push(user.id, user.tenantId, user.assignedPartnerIds);
     where = `r.entity IN ('funding','assets','claim','benefit','points') AND r.tenant_id = $2 AND r.partner_id = ANY($3::int[]) AND ${SUBMISSION.replace(/a\./g, 'r.')} AND (r.user_id IS NULL OR r.user_id <> $1)`;
   } else {
-    params.push(user.id);
-    where = `r.entity IN ('user','partner','settings','access_request','tenant') AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    if (user.tenantId) {
+      params.push(user.id, user.tenantId);
+      where = `r.entity IN ('user','partner','settings','access_request','tenant') AND r.tenant_id = $2 AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    } else {
+      params.push(user.id);
+      where = `r.entity IN ('user','partner','settings','access_request','tenant') AND (r.user_id IS NULL OR r.user_id <> $1)`;
+    }
   }
   const [me, rows] = await Promise.all([
     db.one('SELECT notifications_seen_at FROM users WHERE id = $1', [user.id]),
