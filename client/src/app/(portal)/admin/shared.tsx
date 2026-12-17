@@ -235,14 +235,11 @@ export function PartnerForm({
   return (
     <ActionForm action={action}>
       {partner && <input type="hidden" name="tenantId" value={partner.tenantId} />}
+      <input type="hidden" name="owner" value={partner?.owner ?? ''} />
       <div className="fields">
         <div className="field">
           <label htmlFor="o-name">Organisation name</label>
           <input id="o-name" name="name" required maxLength={80} defaultValue={partner?.name} />
-        </div>
-        <div className="field">
-          <label htmlFor="o-owner">Programme owner</label>
-          <input id="o-owner" name="owner" required maxLength={80} defaultValue={partner?.owner} />
         </div>
         <div className="field">
           <label htmlFor="o-contact">Primary contact</label>
@@ -323,8 +320,8 @@ export function QuickAddPartnerUserForm({ partnerId, tenantId, action }: { partn
           <input id="pu-email" name="email" type="email" required placeholder="marketer@partner.com" />
         </div>
         <div className="field">
-          <label htmlFor="pu-password">Temporary password</label>
-          <input id="pu-password" name="password" type="text" required minLength={8} defaultValue="Partner2026!" />
+          <label htmlFor="pu-password">Temporary password (optional — min. 8 characters)</label>
+          <input id="pu-password" name="password" type="text" minLength={8} autoComplete="new-password" placeholder="Leave blank to auto-generate and email" />
         </div>
       </div>
       <p className="muted small">This user will be granted access immediately with the Partner marketer role.</p>
@@ -351,8 +348,8 @@ export function QuickAddReviewerForm({ action, partners = [] }: { action: Action
           <input id="rv-email" name="email" type="email" required placeholder="reviewer@lenovo.com" />
         </div>
         <div className="field">
-          <label htmlFor="rv-password">Temporary password</label>
-          <input id="rv-password" name="password" type="text" required minLength={8} defaultValue="Reviewer2026!" />
+          <label htmlFor="rv-password">Temporary password (optional — min. 8 characters)</label>
+          <input id="rv-password" name="password" type="text" minLength={8} autoComplete="new-password" placeholder="Leave blank to auto-generate and email" />
         </div>
       </div>
       {partners.length > 0 && (

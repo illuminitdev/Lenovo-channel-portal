@@ -445,6 +445,10 @@ export async function deletePartner(id: number, _prev: FormState) {
   return run(() => apiSend('DELETE', `/admin/partners/${id}`), undefined, '/admin/partners?saved=deleted');
 }
 
+export async function setPartnerActive(id: number, active: boolean, _prev: FormState) {
+  return run(() => apiSend('POST', `/admin/partners/${id}/status`, { active }), active ? 'Organisation activated.' : 'Organisation paused.');
+}
+
 export async function saveSettings(_prev: FormState, fd: FormData) {
   return run(
     () =>
