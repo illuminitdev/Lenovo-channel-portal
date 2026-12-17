@@ -71,9 +71,9 @@ export async function seed() {
     const kit = async (slug: string, code: string, title: string, type: string, description: string, channel: string, n: number) =>
       (
         await tx.one(
-          `INSERT INTO campaign_kits (slug, code, title, type, description, audience, channel, prep_time, market, version, expiry, assets)
-           VALUES ($1,$2,$3,$4,$5,'Business & IT leaders',$6,'2–3 weeks','UK / English','1.2','31 December 2026',$7::jsonb) RETURNING id`,
-          [slug, code, title, type, description, channel, kitAssets(n)],
+          `INSERT INTO campaign_kits (tenant_id, slug, code, title, type, description, audience, channel, prep_time, market, version, expiry, assets)
+           VALUES ($1,$2,$3,$4,$5,$6,'Business & IT leaders',$7,'2–3 weeks','UK / English','1.2','31 December 2026',$8::jsonb) RETURNING id`,
+          [tenantId, slug, code, title, type, description, channel, kitAssets(n)],
         )
       ).id as number;
     const thinkpad = await kit(

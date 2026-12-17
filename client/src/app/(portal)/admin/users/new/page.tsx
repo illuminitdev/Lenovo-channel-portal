@@ -18,9 +18,17 @@ export default async function NewUserPage() {
       <div className="breadcrumb">
         <Link href="/admin/users">Users</Link> / Add user
       </div>
-      <PageHead role={me.role} title="Add a user" sub="Create a partner marketer or programme reviewer account with a temporary password." />
+      <PageHead
+        role={me.role}
+        title={me.role === 'SUPER_ADMIN' ? 'Add customer admin' : 'Add a user'}
+        sub={
+          me.role === 'SUPER_ADMIN'
+            ? 'Create a Lenovo admin account. Leave temporary password blank to auto-generate and email a login invite.'
+            : 'Create a partner marketer or programme reviewer account. Set a temporary password or leave it blank to auto-generate and email a login invite.'
+        }
+      />
       <section className="panel narrow">
-        <UserForm action={createUser} partners={partners} workspaces={workspaces} />
+        <UserForm action={createUser} partners={partners} workspaces={workspaces} canManageAdmins={me.role === 'SUPER_ADMIN'} />
       </section>
     </>
   );

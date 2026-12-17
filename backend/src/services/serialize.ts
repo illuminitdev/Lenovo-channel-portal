@@ -7,8 +7,12 @@ import { EVIDENCE_KINDS, METRIC_FIELDS, claimLimit, resultsProblem, type Campaig
  */
 export async function loadFunding(where: string, params: unknown[] = [], orderBy = 'f.date DESC, f.id DESC') {
   const rows = await db.many(
-    `SELECT f.*, p.name AS partner_name, p.code AS partner_code, p.tenant_id
-       FROM funding_requests f JOIN partners p ON p.id = f.partner_id
+    `SELECT f.*, p.name AS partner_name, p.code AS partner_code, p.tenant_id,
+            k.slug AS kit_slug, k.title AS kit_title, k.type AS kit_type, k.channel AS kit_channel,
+            k.audience AS kit_audience, k.prep_time AS kit_prep_time
+       FROM funding_requests f
+       JOIN partners p ON p.id = f.partner_id
+       LEFT JOIN campaign_kits k ON k.id = f.kit_id
       WHERE ${where}
       ORDER BY ${orderBy}`,
     params,
@@ -61,6 +65,17 @@ function serialize(f: Row, c: Row | undefined, files: Row[], claim: Row | undefi
     partnerId: f.partnerId as number,
     partner: { id: f.partnerId as number, name: f.partnerName as string, code: f.partnerCode as string },
     kitId: f.kitId as number | null,
+    kit: f.kitId
+      ? {
+          id: f.kitId as number,
+          slug: f.kitSlug as string,
+          title: f.kitTitle as string,
+          type: f.kitType as string,
+          channel: f.kitChannel as string,
+          audience: f.kitAudience as string,
+          prepTime: f.kitPrepTime as string,
+        }
+      : null,
     title: f.title as string,
     quarter: f.quarter as string,
     date: f.date as string,

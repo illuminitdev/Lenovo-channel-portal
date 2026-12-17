@@ -21,6 +21,12 @@ export function TableRowLinks() {
       const lastCell = row.querySelector('td:last-child');
       if (!lastCell) return;
 
+      const links = Array.from(lastCell.querySelectorAll<HTMLElement>('a[href]'));
+      if (links.length === 1) {
+        links[0].click();
+        return;
+      }
+
       const actions = Array.from(lastCell.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'));
       if (actions.length !== 1) return;
 

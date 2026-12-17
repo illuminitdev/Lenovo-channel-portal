@@ -12,8 +12,10 @@ export const getUser = cache(async (): Promise<User | null> => {
   return (await res.json()) as User;
 });
 
+export const isAdminRole = (role: Role) => role === 'ADMIN' || role === 'SUPER_ADMIN';
+
 /** Home page for each role. */
-export const homeFor = (role: Role) => (role === 'ADMIN' ? '/admin' : '/');
+export const homeFor = (role: Role) => (role === 'SUPER_ADMIN' ? '/main-admin' : role === 'ADMIN' ? '/admin' : '/');
 
 /**
  * Use at the top of every page: sends signed-out visitors to the login page and

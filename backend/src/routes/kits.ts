@@ -9,34 +9,35 @@ import { brandName } from '../services/poeExport';
 
 export const kitRoutes = new Router();
 
-const kitBySlug = async (slug: string) => {
-  const kit = await db.maybe('SELECT * FROM campaign_kits WHERE slug = $1', [slug]);
+const kitBySlug = async (slug: string, tenantId: number) => {
+  const kit = await db.maybe('SELECT * FROM campaign_kits WHERE slug = $1 AND tenant_id = $2', [slug, tenantId]);
   if (!kit) throw notFound('Campaign kit not found.');
   return kit;
 };
 
 kitRoutes.get('/', auth, (ctx) => {
   const isPartner = ctx.me.role === 'PARTNER' && ctx.me.partnerId;
+  const tenantId = ownTenantId(ctx.me);
   if (isPartner) {
     return db.many(
       `SELECT k.*,
               (SELECT COUNT(*) FROM funding_requests f WHERE f.kit_id = k.id AND f.partner_id = $1 AND f.status <> 'Rejected')::int AS funding_count,
               EXISTS (SELECT 1 FROM funding_requests f WHERE f.kit_id = k.id AND f.partner_id = $1 AND f.status <> 'Rejected') AS in_use
-         FROM campaign_kits k WHERE NOT k.archived ORDER BY k.code`,
-      [ctx.me.partnerId],
+         FROM campaign_kits k WHERE NOT k.archived AND k.tenant_id = $2 ORDER BY k.code`,
+      [ctx.me.partnerId, tenantId],
     );
   }
   return db.many(
     `SELECT k.*,
             (SELECT COUNT(*) FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE f.kit_id = k.id AND p.tenant_id = $1 AND f.status <> 'Rejected')::int AS funding_count,
             EXISTS (SELECT 1 FROM funding_requests f JOIN partners p ON p.id = f.partner_id WHERE f.kit_id = k.id AND p.tenant_id = $1 AND f.status <> 'Rejected') AS in_use
-       FROM campaign_kits k WHERE NOT k.archived ORDER BY k.code`,
-    [ownTenantId(ctx.me)],
+       FROM campaign_kits k WHERE NOT k.archived AND k.tenant_id = $1 ORDER BY k.code`,
+    [tenantId],
   );
 });
 
 kitRoutes.get('/:slug', auth, async (ctx) => {
-  const kit = await kitBySlug(ctx.params.slug);
+  const kit = await kitBySlug(ctx.params.slug, ownTenantId(ctx.me));
   const partnerId = ctx.me.partnerId;
   const [customisation, usedRow] = await Promise.all([
     partnerId
@@ -61,7 +62,7 @@ const CustomBody = z.object({
 
 kitRoutes.put('/:slug/customisation', auth, role('PARTNER'), async (ctx) => {
   const partnerId = ownPartnerId(ctx.me);
-  const kit = await kitBySlug(ctx.params.slug);
+  const kit = await kitBySlug(ctx.params.slug, ownTenantId(ctx.me));
   const b = CustomBody.parse(await ctx.json());
   await db.run(
     `INSERT INTO kit_customisations (kit_id, partner_id, company, contact_email, cta, url) VALUES ($1,$2,$3,$4,$5,$6)
@@ -150,7 +151,7 @@ function buildCoBrandedPdf(
 
 /** Downloads or previews an attached master asset file for a campaign kit. */
 kitRoutes.get('/:slug/assets/:index/file', auth, async (ctx) => {
-  const kit = await kitBySlug(ctx.params.slug);
+  const kit = await kitBySlug(ctx.params.slug, ownTenantId(ctx.me));
   const index = Number(ctx.params.index);
   const assets = (kit.assets ?? []) as { name: string; fileId?: string; fileName?: string; fileMime?: string }[];
   if (!Number.isInteger(index) || index < 0 || index >= assets.length) throw notFound('Kit asset not found.');
@@ -186,7 +187,7 @@ kitRoutes.get('/:slug/assets/:index/file', auth, async (ctx) => {
 /** Exports the customised co-branded campaign brief as a PDF. Counts towards reporting. */
 kitRoutes.get('/:slug/export', auth, role('PARTNER'), async (ctx) => {
   const partnerId = ownPartnerId(ctx.me);
-  const kit = await kitBySlug(ctx.params.slug);
+  const kit = await kitBySlug(ctx.params.slug, ownTenantId(ctx.me));
   const custom = await db.maybe('SELECT * FROM kit_customisations WHERE kit_id = $1 AND partner_id = $2', [kit.id, partnerId]);
   if (!custom) throw conflict('Save your partner details before exporting.');
   await audit({ userId: ctx.me.id, tenantId: ctx.me.tenantId ?? undefined, entity: 'kit', entityId: kit.id, action: 'Exported' });

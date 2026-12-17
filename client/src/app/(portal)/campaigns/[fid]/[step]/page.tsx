@@ -97,6 +97,10 @@ function StepRequest({ item }: { item: Funding }) {
     <section className="panel">
       <h2>Funding request {item.code}</h2>
       <Kv k="Activity" v={item.title} />
+      <Kv
+        k="Campaign kit"
+        v={item.kit ? <Link href={`/library/${item.kit.slug}`}>{item.kit.title}</Link> : 'No kit / own activity'}
+      />
       <Kv k="Quarter" v={quarterLabel(item.quarter)} />
       <Kv k="Campaign type" v={item.type} />
       <Kv k="Execution date" v={dateLabel(item.date)} />
@@ -264,7 +268,35 @@ function StepAssets({ item, user, history }: { item: Funding; user: User; histor
             </>
           )}
         </section>
-        <History entries={history} title="Version & decision history" />
+        <div>
+          {item.kit && (
+            <section className="panel">
+              <div className="panelhead plain">
+                <h3>Linked campaign kit</h3>
+              </div>
+              <Kv k="Kit" v={item.kit.title} />
+              <Kv k="Channel" v={`${item.kit.type} · ${item.kit.channel}`} />
+              <Kv k="Audience" v={item.kit.audience} />
+              <div className="actions spaced">
+                {isPartner ? (
+                  <>
+                    <Link className="btn secondary" href={`/library/${item.kit.slug}/customise`}>
+                      Customise kit →
+                    </Link>
+                    <Link className="btn secondary" href={`/library/${item.kit.slug}`}>
+                      Master files
+                    </Link>
+                  </>
+                ) : (
+                  <Link className="btn secondary" href={`/library/${item.kit.slug}`}>
+                    Inspect approved kit →
+                  </Link>
+                )}
+              </div>
+            </section>
+          )}
+          <History entries={history} title="Version & decision history" />
+        </div>
       </div>
     </>
   );
