@@ -201,3 +201,60 @@ export async function sendPasswordResetEmail(opts: { to: string; name: string; r
 
   return sendEmail({ to: opts.to, subject: 'Reset your Lenovo Channel Studio password', html, text });
 }
+
+/** Notify a partner organisation's primary contact with their workspace details and login credentials. */
+export async function sendPartnerWelcomeEmail(opts: {
+  to: string;
+  contactName: string;
+  partnerName: string;
+  partnerCode: string;
+  workspaceName?: string | null;
+  segment: string;
+  annualBudget: number;
+  temporaryPassword: string;
+}): Promise<EmailResult> {
+  const portalName = opts.workspaceName ? `${opts.workspaceName} Channel Studio` : 'Channel Studio';
+  const loginUrl = `${env.appUrl}/login?email=${encodeURIComponent(opts.to)}`;
+  const budgetText = `£${Number(opts.annualBudget).toLocaleString('en-GB')}`;
+
+  const html = wrapLayout(
+    `Welcome to ${portalName}`,
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.55;">Hi ${esc(opts.contactName)},</p>
+     <p style="margin:0 0 16px;font-size:14px;line-height:1.55;">
+       Your organisation <strong>${esc(opts.partnerName)}</strong> (${esc(opts.partnerCode)}) has been added to <strong>${esc(portalName)}</strong>, and your <strong>Partner marketer</strong> account is ready.
+     </p>
+     <div style="background:#f5f5f7;border:1px solid #e5e5ea;border-radius:6px;padding:14px 16px;margin:0 0 18px;font-size:14px;line-height:1.6;">
+       <div><strong>Segment:</strong> ${esc(opts.segment)}</div>
+       <div><strong>Annual MDF budget:</strong> ${esc(budgetText)}</div>
+       <div><strong>Email:</strong> ${esc(opts.to)}</div>
+       <div><strong>Temporary password:</strong> <code style="background:#fff;padding:2px 6px;border-radius:4px;border:1px solid #ddd;font-family:monospace;">${esc(opts.temporaryPassword)}</code></div>
+     </div>
+     <p style="margin:0 0 18px;">
+       <a href="${esc(loginUrl)}" style="display:inline-block;background:#e2231a;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:6px;">Sign in to Channel Studio</a>
+     </p>
+     <p style="margin:0;font-size:13px;line-height:1.5;color:#555;">
+       Once signed in, you can change your password anytime from your Profile page.
+     </p>`,
+  );
+
+  const text = [
+    `Hi ${opts.contactName},`,
+    '',
+    `Your organisation ${opts.partnerName} (${opts.partnerCode}) has been added to ${portalName}.`,
+    `Segment: ${opts.segment}`,
+    `Annual MDF budget: ${budgetText}`,
+    '',
+    `Sign in: ${loginUrl}`,
+    `Email: ${opts.to}`,
+    `Temporary password: ${opts.temporaryPassword}`,
+    '',
+    'Once signed in, you can change your password anytime from your Profile page.',
+  ].join('\n');
+
+  return sendEmail({
+    to: opts.to,
+    subject: `Your invite to ${portalName} (${opts.partnerName})`,
+    html,
+    text,
+  });
+}

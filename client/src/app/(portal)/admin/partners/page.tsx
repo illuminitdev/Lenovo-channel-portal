@@ -3,9 +3,9 @@ import { apiGet } from '@/lib/api';
 import { money } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, FilterBar, Flash, Metric, PageHead } from '@/components/ui';
-import { AutoSubmitSelect } from '@/components/forms';
+import { ActionForm, AutoSubmitSelect, Submit } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
-import { createPartner } from '@/lib/actions';
+import { createPartner, deletePartner, setPartnerActive } from '@/lib/actions';
 import { PartnerForm, type AdminPartner, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Partner organisations' };
@@ -44,15 +44,15 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
           <ModalTrigger
             label="＋ Add organisation"
             title="Add a partner organisation"
-            sub="New organisations get the default annual budget from Settings unless you specify one."
+            sub="Creates the partner organisation, provisions a partner marketer login for the primary contact, and emails their invite."
           >
             <PartnerForm action={createPartner} workspaces={workspaces} inModal />
           </ModalTrigger>
         }
       />
 
-      <div className="metrics">
-        <Metric label="Total organisations" value={all.length} note={`${activeCount} active partners`} />
+      <div className="metrics" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <Metric label="Total organisations" value={all.length} note={`${activeCount} active ${activeCount === 1 ? 'partner' : 'partners'}`} />
         <Metric label="Active partners" value={activeCount} note={`${all.length - activeCount} invited, suspended or archived`} />
         <Metric label="Allocated annual MDF" value={money(totalBudget)} note="Across all partner organisations" />
       </div>
@@ -92,9 +92,9 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
               <tr>
                 <th>Organisation</th>
                 <th>Segment</th>
-                <th>Annual budget</th>
+                <th style={{ whiteSpace: 'nowrap' }}>Annual budget</th>
                 <th>Users</th>
-                <th>Programme owner</th>
+                <th style={{ whiteSpace: 'nowrap' }}>Primary contact</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -108,18 +108,40 @@ export default async function AdminPartnersPage({ searchParams }: { searchParams
                       {p.code} · {p.focus}
                     </small>
                   </td>
-                  <td>{p.segment}</td>
-                  <td>{money(p.annualBudget)}</td>
-                  <td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{p.segment}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{money(p.annualBudget)}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
                     <strong>{p.userCount ?? 0}</strong>
                     <small>{p.fundingCount ?? 0} funding requests</small>
                   </td>
-                  <td>{p.owner}</td>
+                  <td>
+                    <strong>{p.contact}</strong>
+                    <small>{p.email}</small>
+                  </td>
                   <td>
                     <Badge>{p.status}</Badge>
                   </td>
-                  <td>
-                    <Link href={`/admin/partners/${p.id}`}>Manage →</Link>
+                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                      <ActionForm
+                        action={setPartnerActive.bind(null, p.id, p.status === 'Suspended' || p.status === 'Archived')}
+                        inline
+                      >
+                        <Submit small>{p.status === 'Suspended' || p.status === 'Archived' ? 'Activate' : 'Pause'}</Submit>
+                      </ActionForm>
+                      {Number(p.fundingCount ?? 0) === 0 && (
+                        <ActionForm
+                          action={deletePartner.bind(null, p.id)}
+                          confirm={`Delete "${p.name}" and its users? This cannot be undone.`}
+                          inline
+                        >
+                          <Submit small danger>
+                            Delete
+                          </Submit>
+                        </ActionForm>
+                      )}
+                      <Link href={`/admin/partners/${p.id}`}>Manage →</Link>
+                    </div>
                   </td>
                 </tr>
               ))}

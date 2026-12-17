@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { apiGet } from '@/lib/api';
-import { createUser, deletePartner, updatePartner } from '@/lib/actions';
+import { createUser, deletePartner, setPartnerActive, updatePartner } from '@/lib/actions';
 import { dateLabel, money } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, Kv, PageHead } from '@/components/ui';
@@ -29,8 +29,27 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
       <PageHead
         role={me.role}
         title={partner.name}
-        sub={`${partner.code} · ${partner.focus}${partner.tenantName ? ` · ${partner.tenantName}` : ''} · Programme owner: ${partner.owner}`}
-        action={<Badge>{partner.status}</Badge>}
+        sub={`${partner.code} · ${partner.focus}${partner.tenantName ? ` · ${partner.tenantName}` : ''}`}
+        action={
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Badge>{partner.status}</Badge>
+            <ActionForm
+              action={setPartnerActive.bind(null, partner.id, partner.status === 'Suspended' || partner.status === 'Archived')}
+              inline
+            >
+              <Submit secondary>{partner.status === 'Suspended' || partner.status === 'Archived' ? 'Activate' : 'Pause'}</Submit>
+            </ActionForm>
+            {Number(partner.fundingCount || 0) === 0 && (
+              <ActionForm
+                action={deletePartner.bind(null, partner.id)}
+                confirm={`Are you sure you want to permanently delete "${partner.name}"? This cannot be undone.`}
+                inline
+              >
+                <Submit danger>Delete</Submit>
+              </ActionForm>
+            )}
+          </div>
+        }
       />
 
       <div className="grid">
@@ -61,8 +80,7 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
                 <table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Last sign-in</th>
+                      <th>Member</th>
                       <th>Status</th>
                       <th />
                     </tr>
@@ -72,13 +90,14 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
                       <tr key={u.id}>
                         <td>
                           <strong>{u.name}</strong>
-                          <small>{u.email}</small>
+                          <small>
+                            {u.email} · {u.lastLoginAt ? `Signed in ${dateLabel(u.lastLoginAt)}` : 'Never signed in'}
+                          </small>
                         </td>
-                        <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                         <td>
                           <Badge>{userStatus(u)}</Badge>
                         </td>
-                        <td>
+                        <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                           <Link href={`/admin/users/${u.id}`}>Manage →</Link>
                         </td>
                       </tr>
@@ -103,32 +122,6 @@ export default async function EditPartnerPage({ params }: { params: Promise<{ id
             <Kv k="Annual MDF budget" v={money(partner.annualBudget)} />
             <Kv k="Primary contact" v={`${partner.contact} (${partner.email})`} />
             <Kv k="Status" v={<Badge>{partner.status}</Badge>} />
-          </section>
-
-          <section className="panel">
-            <h3>Organisation removal</h3>
-            {Number(partner.fundingCount || 0) > 0 ? (
-              <div>
-                <p className="muted small">
-                  This organisation has <strong>{partner.fundingCount} historical funding request(s)</strong> and cannot be permanently deleted to preserve financial audit compliance.
-                </p>
-                <p className="muted small" style={{ margin: 0 }}>
-                  To conclude business and prevent new submissions, set the status to <strong>Archived</strong> in organisation details above.
-                </p>
-              </div>
-            ) : (
-              <div>
-                <p className="muted small">
-                  Permanently delete this partner organisation and any assigned users. This action cannot be undone.
-                </p>
-                <ActionForm
-                  action={deletePartner.bind(null, partner.id)}
-                  confirm={`Are you sure you want to permanently delete "${partner.name}"? This cannot be undone.`}
-                >
-                  <Submit danger>Delete organisation</Submit>
-                </ActionForm>
-              </div>
-            )}
           </section>
         </div>
       </div>

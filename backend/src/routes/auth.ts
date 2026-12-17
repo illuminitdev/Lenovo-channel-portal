@@ -59,8 +59,10 @@ authRoutes.post('/login', async (ctx) => {
   const fail = new HttpError(401, 'Email or password not recognised.');
   if (!parsed.success) throw fail;
   const user = await db.maybe(
-    `SELECT u.id, u.password_hash, u.active, t.status AS tenant_status
-       FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id
+    `SELECT u.id, u.password_hash, u.active, u.partner_id, p.status AS partner_status, t.status AS tenant_status
+       FROM users u
+       LEFT JOIN partners p ON p.id = u.partner_id
+       LEFT JOIN tenants t ON t.id = u.tenant_id
       WHERE lower(u.email) = lower($1)`,
     [parsed.data.email],
   );
@@ -83,7 +85,13 @@ authRoutes.post('/login', async (ctx) => {
   if (user.tenantStatus && user.tenantStatus !== 'Active') {
     throw new HttpError(403, 'This company workspace has been suspended. Contact an administrator.');
   }
+  if (user.partnerStatus && ['Suspended', 'Archived'].includes(user.partnerStatus)) {
+    throw new HttpError(403, 'This partner organisation is currently paused. Contact your administrator.');
+  }
   await db.run('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
+  if (user.partnerId) {
+    await db.run(`UPDATE partners SET status = 'Active' WHERE id = $1 AND status = 'Invited'`, [user.partnerId]);
+  }
   const token = signToken(user.id);
   // The Next.js app stores the token in its own cookie; the cookie here helps direct API use and tests.
   ctx.res.setHeader(

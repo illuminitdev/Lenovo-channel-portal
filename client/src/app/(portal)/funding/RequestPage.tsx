@@ -144,7 +144,7 @@ export async function RequestPage({ id }: { id: number | null }) {
             {budget && <Kv k="Available budget" v={money(budget.available)} />}
             <hr className="rule" />
             {item?.status === 'Approved' && (
-              <Link className="btn block" href={`/campaigns/${item.id}/3`}>
+              <Link className="btn block" style={{ marginBottom: 14 }} href={`/campaigns/${item.id}/3`}>
                 Continue to campaign →
               </Link>
             )}
