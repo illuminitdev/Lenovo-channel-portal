@@ -33,7 +33,7 @@ export function campaignStatus(f: Funding): string {
   const c = f.campaign;
   if (f.status !== 'Approved') return f.status === 'Submitted' ? 'Funding in review' : f.status;
   if (!c) return 'Ready to start';
-  if (c.claim?.paidAt) return 'Paid';
+  if (c.claim?.paidAt) return 'Completed';
   if (c.claim && c.claim.status !== 'Draft') return `Claim ${c.claim.status.toLowerCase()}`;
   if (!c.assetsApproved) return c.assetStatus === 'Submitted' ? 'Assets in review' : 'Assets required';
   if (!c.resultsReady) return 'Results required';

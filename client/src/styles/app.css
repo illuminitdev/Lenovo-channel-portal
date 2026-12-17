@@ -57,7 +57,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .btn:hover { background: var(--brand-strong); border-color: var(--brand-strong); text-decoration: none; opacity: 1; }
 .btn.secondary { background: var(--surface); color: var(--ink); border-color: #d9d9de; }
 .btn.secondary:hover { background: var(--surface); border-color: var(--ink); }
-.btn.block { width: 100%; padding: 15px; font-size: 16px; }
+.btn.block { width: 100%; padding: 9px 16px; font-size: 13px; }
 .textbutton { background: none; border: 0; padding: 0; color: var(--brand-strong); font-weight: 600; }
 .textbutton:hover { text-decoration: none; opacity: 0.85; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -780,7 +780,7 @@ input[type='file']::file-selector-button:hover { border-color: #bbb; background:
 .login-form input:focus { background: #fff; border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(226, 35, 26, 0.12); }
 .login-submit .btn { width: 100%; height: max(42px, 3.1vw); padding: 0; font-size: max(14px, 1.12vw); font-weight: 700; border-radius: 6px; margin-top: 0; background: #d4121a; border-color: #d4121a; }
 .login-submit .btn:hover { background: var(--brand-strong); border-color: var(--brand-strong); }
-.login-form .btn.block { padding: 12px; font-size: 15px; font-weight: 600; margin-top: 6px; }
+.login-form .btn.block { padding: 10px 16px; font-size: 14px; font-weight: 600; margin-top: 6px; }
 .login-note { font-size: max(12px, 0.9vw); line-height: 1.65; color: #555; margin: max(18px, 1.6vw) 0 0; max-width: 28.7vw; }
 .login-credentials { background: #f7f7f8; border: 1px solid #e6e6e9; border-radius: var(--radius); padding: 14px 18px; margin-top: 24px; font-size: 14px; }
 .login-credentials summary { cursor: pointer; font-weight: 600; }

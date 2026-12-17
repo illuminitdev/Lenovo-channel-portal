@@ -6,7 +6,7 @@ import { auth, forgetUser, role } from '../auth';
 import { badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { Router } from '../lib/router';
 import { audit } from '../services/audit';
-import { sendAccessDecisionEmail, sendLoginInviteEmail } from '../services/email';
+import { sendAccessDecisionEmail, sendLoginInviteEmail, sendPartnerWelcomeEmail } from '../services/email';
 import { removeStored, saveOptionalSingleUpload } from '../services/files';
 import { round2 } from '../services/rules';
 import { DEFAULT_SETTINGS, saveSettings, settings } from '../services/settings';
@@ -682,33 +682,61 @@ const PartnerBody = z.object({
   email: z.string().trim().email('Enter a valid email.'),
   focus: z.string().trim().min(1).max(80),
   segment: z.enum(['Strategic', 'Growth']),
-  owner: z.string().trim().min(1, 'Programme owner is required.').max(80),
+  owner: z.string().trim().max(80).optional().default(''),
   status: z.enum(['Active', 'Invited', 'Suspended', 'Archived']),
   annualBudget: z.number().min(0).max(10_000_000).nullable().optional(),
 });
 
 adminRoutes.post('/partners', ...admin, async (ctx) => {
   const b = PartnerBody.parse(await ctx.json());
+  const contactEmail = b.email.toLowerCase();
+  if (await db.maybe('SELECT id FROM users WHERE lower(email) = lower($1)', [contactEmail])) {
+    throw conflict('A user with this contact email already exists.');
+  }
   const tenantId = await adminTenantId(ctx.me);
-  const next = (await db.one(`SELECT COALESCE(MAX(CAST(SPLIT_PART(code, '-', 2) AS INTEGER)), 0) + 1 AS n FROM partners WHERE tenant_id = $1`, [tenantId])).n;
-  const p = await db.one(
-    `INSERT INTO partners (tenant_id, code, name, contact, email, focus, segment, owner, status, annual_budget, goal)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [
-      tenantId,
-      `BP-${String(next).padStart(3, '0')}`,
-      b.name,
-      b.contact,
-      b.email,
-      b.focus,
-      b.segment,
-      b.owner,
-      b.status,
-      b.annualBudget ?? settings(tenantId).defaultAnnualBudget,
-      'Run one joint campaign and complete team enablement this quarter.',
-    ],
-  );
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+
+  const { p, userId } = await db.tx(async (tx) => {
+    const next = (await tx.one(`SELECT COALESCE(MAX(CAST(SPLIT_PART(code, '-', 2) AS INTEGER)), 0) + 1 AS n FROM partners WHERE tenant_id = $1`, [tenantId])).n;
+    const partner = await tx.one(
+      `INSERT INTO partners (tenant_id, code, name, contact, email, focus, segment, owner, status, annual_budget, goal)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [
+        tenantId,
+        `BP-${String(next).padStart(3, '0')}`,
+        b.name,
+        b.contact,
+        contactEmail,
+        b.focus,
+        b.segment,
+        b.owner || ctx.me.name,
+        b.status,
+        b.annualBudget ?? settings(tenantId).defaultAnnualBudget,
+        'Run one joint campaign and complete team enablement this quarter.',
+      ],
+    );
+    const createdUser = await tx.one(
+      `INSERT INTO users (name, email, role, partner_id, tenant_id, password_hash)
+       VALUES ($1, $2, 'PARTNER', $3, $4, $5) RETURNING id`,
+      [b.contact, contactEmail, partner.id, tenantId, passwordHash],
+    );
+    return { p: partner, userId: createdUser.id as number };
+  });
+
   await audit({ userId: ctx.me.id, tenantId, entity: 'partner', entityId: p.id, action: 'Partner created', note: p.name });
+  await audit({ userId: ctx.me.id, tenantId, entity: 'user', entityId: userId, action: 'User created (PARTNER)', note: contactEmail });
+  const tenantRow = await db.maybe<{ name: string }>('SELECT name FROM tenants WHERE id = $1', [tenantId]);
+  await sendPartnerWelcomeEmail({
+    to: contactEmail,
+    contactName: b.contact,
+    partnerName: p.name,
+    partnerCode: p.code,
+    workspaceName: tenantRow?.name ?? null,
+    segment: p.segment,
+    annualBudget: p.annualBudget,
+    temporaryPassword,
+  });
   ctx.status = 201;
   return p;
 });
@@ -722,7 +750,7 @@ adminRoutes.put('/partners/:id', ...admin, async (ctx) => {
   await db.run(
     `UPDATE partners SET name=$1, contact=$2, email=$3, focus=$4, segment=$5, owner=$6, status=$7, annual_budget=COALESCE($8, annual_budget)
       WHERE id=$9`,
-    [b.name, b.contact, b.email, b.focus, b.segment, b.owner, b.status, b.annualBudget ?? null, id],
+    [b.name, b.contact, b.email, b.focus, b.segment, b.owner || ctx.me.name, b.status, b.annualBudget ?? null, id],
   );
   await audit({ userId: ctx.me.id, tenantId: existing.tenantId, entity: 'partner', entityId: id, action: 'Partner updated', note: b.name });
   return { ok: true };
@@ -749,6 +777,27 @@ adminRoutes.delete('/partners/:id', ...admin, async (ctx) => {
 
   await audit({ userId: ctx.me.id, tenantId: partner.tenantId, entity: 'partner', entityId: id, action: 'Partner deleted', note: partner.name });
   return { ok: true };
+});
+
+adminRoutes.post('/partners/:id/status', ...admin, async (ctx) => {
+  const tenantId = await adminTenantId(ctx.me);
+  const id = ctx.param('id');
+  const partner = await db.maybe('SELECT name, status, tenant_id FROM partners WHERE id = $1 AND tenant_id = $2', [id, tenantId]);
+  if (!partner) throw notFound('Partner not found.');
+  const { active } = z.object({ active: z.boolean() }).parse(await ctx.json());
+  const nextStatus = active ? 'Active' : 'Suspended';
+  await db.run('UPDATE partners SET status = $1 WHERE id = $2', [nextStatus, id]);
+  await audit({
+    userId: ctx.me.id,
+    tenantId,
+    entity: 'partner',
+    entityId: id,
+    action: active ? 'Partner activated' : 'Partner paused',
+    fromStatus: partner.status,
+    toStatus: nextStatus,
+    note: partner.name,
+  });
+  return { ok: true, status: nextStatus };
 });
 
 // ---------- Settings (global or per partner organisation) ----------

@@ -455,7 +455,7 @@ function StepClaim({ item, user, history }: { item: Funding; user: User; history
       <section className="panel">
         <div className="panelhead plain">
           <h2>Claim {claim.code}</h2>
-          <Badge>{claim.paidAt ? 'Paid' : claim.status}</Badge>
+          <Badge>{claim.paidAt ? 'Completed' : claim.status}</Badge>
         </div>
         <Kv k="Campaign" v={item.title} />
         <Kv k="Funding / quarter" v={`${item.code} · ${quarterLabel(item.quarter)}`} />
