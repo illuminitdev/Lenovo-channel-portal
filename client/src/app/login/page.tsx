@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { brand } from '@/lib/brand';
-import { API_URL } from '@/lib/api';
 import { getUser, homeFor } from '@/lib/session';
 import { AuthForms } from './AuthForms';
 import { LuChartNoAxesCombined, LuPlay, LuUsers } from 'react-icons/lu';
@@ -10,13 +9,12 @@ const journeyIcons = [LuChartNoAxesCombined, LuPlay, LuUsers];
 
 export const metadata: Metadata = { title: 'Sign in' };
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
+  const invitedEmail = (await searchParams).email?.trim() || '';
   const user = await getUser().catch(() => null);
-  if (user) redirect(homeFor(user.role));
-
-  const companies = await fetch(`${API_URL}/auth/companies`, { cache: 'no-store' })
-    .then((r) => (r.ok ? (r.json() as Promise<{ id: number; name: string }[]>) : []))
-    .catch(() => []);
+  if (user && (!invitedEmail || user.email.toLowerCase() === invitedEmail.toLowerCase())) {
+    redirect(homeFor(user.role));
+  }
 
   return (
     <div className="login-layout">
@@ -53,7 +51,11 @@ export default async function LoginPage() {
       </section>
 
       <section className="login-form-wrap">
-        <AuthForms productName={brand.product} programmeName={brand.programme} companies={companies.map((c) => c.name)} />
+        <AuthForms
+          productName={brand.product}
+          programmeName={brand.programme}
+          defaultEmail={invitedEmail}
+        />
       </section>
     </div>
   );

@@ -1,4 +1,4 @@
-export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN';
+export type Role = 'PARTNER' | 'REVIEWER' | 'ADMIN' | 'SUPER_ADMIN';
 
 export interface ProgrammeSettings {
   programmeName: string;
@@ -70,6 +70,15 @@ export interface Funding {
   code: string;
   partner: { id: number; name: string; code: string };
   kitId: number | null;
+  kit?: {
+    id: number;
+    slug: string;
+    title: string;
+    type: string;
+    channel: string;
+    audience: string;
+    prepTime: string;
+  } | null;
   title: string;
   quarter: string;
   date: string;

@@ -57,31 +57,7 @@ export async function login(_prev: FormState, fd: FormData): Promise<FormState> 
   } catch {
     return { error: 'The backend API is not reachable. Is it running?', at: Date.now() };
   }
-  redirect(user.role === 'ADMIN' ? '/admin' : '/');
-}
-
-export async function registerAccount(_prev: FormState, fd: FormData): Promise<FormState> {
-  const body = {
-    name: str(fd, 'name'),
-    email: str(fd, 'email'),
-    role: str(fd, 'role') || 'PARTNER',
-    company: str(fd, 'company'),
-    password: String(fd.get('password') ?? ''),
-  };
-  if (body.password.length < 8) return { error: 'Password must be at least 8 characters.', at: Date.now() };
-  try {
-    const res = await fetch(`${API_URL}/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { error: data.error ?? 'Could not submit access request.', at: Date.now() };
-  } catch {
-    return { error: 'The backend API is not reachable. Is it running?', at: Date.now() };
-  }
-  return { ok: 'Access request submitted. An administrator will review your request.', at: Date.now() };
+  redirect(user.role === 'SUPER_ADMIN' ? '/main-admin' : user.role === 'ADMIN' ? '/admin' : '/');
 }
 
 export async function logout() {
@@ -101,6 +77,44 @@ export async function changePassword(_prev: FormState, fd: FormData): Promise<Fo
     return { error: e instanceof Error ? e.message : 'Could not change the password.', at: Date.now() };
   }
   return { ok: 'Password changed. Use the new password next time you sign in.', at: Date.now() };
+}
+
+/** Public: request a password reset email via Resend. */
+export async function requestPasswordReset(_prev: FormState, fd: FormData): Promise<FormState> {
+  const email = str(fd, 'email');
+  if (!email) return { error: 'Enter your email address.', at: Date.now() };
+  try {
+    const res = await fetch(`${API_URL}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) return { error: data.error || 'Could not send reset email.', at: Date.now() };
+  } catch {
+    return { error: 'Cannot reach the portal server. Is it running?', at: Date.now() };
+  }
+  return { ok: 'If an active account exists for that email, a reset link has been sent.', at: Date.now() };
+}
+
+/** Public: set a new password using a reset token from email. */
+export async function resetPasswordWithToken(_prev: FormState, fd: FormData): Promise<FormState> {
+  const token = str(fd, 'token');
+  const newPassword = String(fd.get('newPassword') ?? '');
+  if (newPassword !== String(fd.get('confirmPassword') ?? '')) return { error: 'The new passwords do not match.', at: Date.now() };
+  if (newPassword.length < 8) return { error: 'New password must be at least 8 characters.', at: Date.now() };
+  try {
+    const res = await fetch(`${API_URL}/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) return { error: data.error || 'Could not reset password.', at: Date.now() };
+  } catch {
+    return { error: 'Cannot reach the portal server. Is it running?', at: Date.now() };
+  }
+  return { ok: 'Password updated. You can now sign in with your new password.', at: Date.now() };
 }
 
 export async function markNotificationsRead() {
@@ -324,7 +338,13 @@ const userBody = (fd: FormData) => ({
 });
 
 export async function createUser(_prev: FormState, fd: FormData) {
-  return run(() => apiSend('POST', '/admin/users', { ...userBody(fd), password: String(fd.get('password') ?? '') }), undefined, '/admin/users?saved=created');
+  const password = String(fd.get('password') ?? '').trim();
+  const res = await run(
+    () => apiSend<{ id: number; emailSent?: boolean }>('POST', '/admin/users', { ...userBody(fd), ...(password ? { password } : {}) }),
+    undefined,
+    '/admin/users?saved=created',
+  );
+  return res;
 }
 
 export async function updateUser(id: number, isSelf: boolean, _prev: FormState, fd: FormData) {
@@ -335,8 +355,71 @@ export async function resetPassword(id: number, _prev: FormState, fd: FormData) 
   return run(() => apiSend('POST', `/admin/users/${id}/password`, { password: String(fd.get('password') ?? '') }), 'Password reset. Share it with the user securely.');
 }
 
+export async function resendInvite(id: number, _prev: FormState) {
+  return run(() => apiSend('POST', `/admin/users/${id}/invite`), 'Login invite sent with a new temporary password.');
+}
+
 export async function deleteUser(id: number, _prev: FormState) {
   return run(() => apiSend('DELETE', `/admin/users/${id}`), undefined, '/admin/users?saved=deleted');
+}
+
+export async function setUserActive(id: number, active: boolean, _prev: FormState) {
+  return run(() => apiSend('POST', `/admin/users/${id}/status`, { active }), active ? 'Account activated.' : 'Account paused.');
+}
+
+export async function clearPortalRecords(adminId: number, _prev: FormState) {
+  return run(() => apiSend('POST', `/admin/users/${adminId}/clear-records`), 'All partner, reviewer, and activity records cleared for this portal.');
+}
+
+// ---------- Main Admin (Super Admin) ----------
+
+export async function createMainAdmin(_prev: FormState, fd: FormData) {
+  const password = String(fd.get('password') ?? '').trim();
+  return run(
+    () =>
+      apiSend('POST', '/main-admin/admins', {
+        name: str(fd, 'name'),
+        email: str(fd, 'email'),
+        companyName: str(fd, 'companyName'),
+        ...(password ? { password } : {}),
+      }),
+    undefined,
+    '/main-admin?saved=created',
+  );
+}
+
+export async function updateMainAdmin(id: number, _prev: FormState, fd: FormData) {
+  return run(
+    () =>
+      apiSend('PUT', `/main-admin/admins/${id}`, {
+        name: str(fd, 'name'),
+        email: str(fd, 'email'),
+        companyName: str(fd, 'companyName'),
+        active: bool(fd, 'active'),
+      }),
+    undefined,
+    '/main-admin?saved=updated',
+  );
+}
+
+export async function resetMainAdminPassword(id: number, _prev: FormState, fd: FormData) {
+  return run(() => apiSend('POST', `/main-admin/admins/${id}/password`, { password: String(fd.get('password') ?? '') }), 'Password reset. Share it with the user securely.');
+}
+
+export async function resendMainAdminInvite(id: number, _prev: FormState) {
+  return run(() => apiSend('POST', `/main-admin/admins/${id}/invite`), 'Login invite sent with a new temporary password.');
+}
+
+export async function setMainAdminActive(id: number, active: boolean, _prev: FormState) {
+  return run(() => apiSend('POST', `/main-admin/admins/${id}/status`, { active }), active ? 'Account activated.' : 'Account paused.');
+}
+
+export async function deleteMainAdmin(id: number, _prev: FormState) {
+  return run(() => apiSend('DELETE', `/main-admin/admins/${id}`), undefined, '/main-admin?saved=deleted');
+}
+
+export async function clearMainAdminRecords(id: number, _prev: FormState) {
+  return run(() => apiSend('POST', `/main-admin/admins/${id}/clear-records`), 'All partner, reviewer, and activity records cleared for this portal.');
 }
 
 const partnerBody = (fd: FormData) => ({
@@ -380,8 +463,12 @@ export async function saveSettings(_prev: FormState, fd: FormData) {
 
 export async function decideAccessRequest(id: number, _prev: FormState, fd: FormData) {
   const decision = intent(fd);
+  const partnerIds = fd
+    .getAll('partnerIds')
+    .map((v) => Number(v))
+    .filter((n) => Number.isInteger(n) && n > 0);
   return run(
-    () => apiSend('POST', `/admin/requests/${id}/decision`, { decision, note: str(fd, 'note') }),
+    () => apiSend('POST', `/admin/requests/${id}/decision`, { decision, note: str(fd, 'note'), partnerIds }),
     decision === 'Approved' ? 'Access request approved. Account created.' : 'Access request rejected.',
   );
 }

@@ -15,7 +15,7 @@ export async function getFunding(id: number, user: AuthUser) {
   if (!Number.isInteger(id)) throw notFound();
   const [f] = await loadFunding('f.id = $1', [id]);
   if (!f) throw notFound('Funding request not found.');
-  if (user.role !== 'ADMIN' && f.tenantId !== ownTenantId(user)) throw notFound('Funding request not found.');
+  if (user.role !== 'ADMIN' && user.role !== 'SUPER_ADMIN' && f.tenantId !== ownTenantId(user)) throw notFound('Funding request not found.');
   assertPartnerAccess(user, f.partnerId);
   if (user.role !== 'PARTNER' && f.status === 'Draft') throw notFound('Funding request not found.');
   return f;
@@ -86,7 +86,7 @@ async function saveFunding(body: z.infer<typeof FundingBody>, partnerId: number,
   const problem = fundingProblem(body, budget.available, tenantId, partnerId);
   if (problem) throw badRequest(problem);
   if (body.submit && !body.attest) throw badRequest('Confirm that funding approval will be obtained before committing spend.');
-  if (body.kitId && !(await db.maybe('SELECT id FROM campaign_kits WHERE id = $1', [body.kitId]))) throw badRequest('Unknown campaign kit.');
+  if (body.kitId && !(await db.maybe('SELECT id FROM campaign_kits WHERE id = $1 AND tenant_id = $2', [body.kitId, tenantId]))) throw badRequest('Unknown campaign kit.');
   const values = [body.title, body.kitId ?? null, body.quarter, body.date, body.type, body.objective, body.eligibleCost, body.amount];
   return db.tx(async (tx) => {
     let id = existingId;

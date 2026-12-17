@@ -106,8 +106,14 @@ export interface AdminKit {
 export const ROLE_LABELS: Record<Role, string> = {
   PARTNER: 'Partner marketer',
   REVIEWER: 'Programme reviewer',
-  ADMIN: 'Lenovo admin',
+  ADMIN: 'Admin',
+  SUPER_ADMIN: 'Super admin',
 };
+
+export function userStatus(u: { active: boolean; lastLoginAt?: string | null }): 'Invited' | 'Active' | 'Paused' {
+  if (!u.active) return 'Paused';
+  return u.lastLoginAt ? 'Active' : 'Invited';
+}
 
 type Action = (prev: FormState, fd: FormData) => Promise<FormState>;
 
@@ -149,6 +155,7 @@ export function UserForm({
   workspaces,
   isSelf,
   inModal,
+  canManageAdmins,
 }: {
   action: Action;
   user?: AdminUser;
@@ -156,6 +163,7 @@ export function UserForm({
   workspaces: { id: number; name: string }[];
   isSelf?: boolean;
   inModal?: boolean;
+  canManageAdmins?: boolean;
 }) {
   return (
     <ActionForm action={action}>
@@ -176,25 +184,30 @@ export function UserForm({
           workspaces={workspaces}
           partners={partners.map((p) => ({ id: p.id, name: p.name, code: p.code, tenantId: p.tenantId }))}
           lockedAdmin={isSelf}
+          canManageAdmins={canManageAdmins}
         />
       </div>
       {!user && (
         <div className="field">
-          <label htmlFor="u-password">Temporary password (min. 8 characters)</label>
-          <input id="u-password" name="password" type="text" required minLength={8} autoComplete="new-password" />
+          <label htmlFor="u-password">Temporary password (optional — min. 8 characters)</label>
+          <input
+            id="u-password"
+            name="password"
+            type="text"
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="Leave blank to auto-generate and email"
+          />
         </div>
       )}
       {user && !isSelf && (
         <label className="check">
           <input type="checkbox" name="active" defaultChecked={user.active} />
-          Account active (unticked = cannot sign in)
+          Account active (unticked = paused / cannot sign in)
         </label>
       )}
-      <p className="muted small">
-        Partner marketers see only their own organisation’s data. Reviewers audit and approve funding, assets, claims and partner requests in their workspace.
-      </p>
       <div className="actions">
-        <Submit>{user ? 'Save changes' : 'Create user'} →</Submit>
+        <Submit>{user ? 'Save changes' : canManageAdmins ? 'Create admin' : 'Create user'} →</Submit>
         {inModal ? (
           <DialogCancel />
         ) : (
@@ -206,8 +219,6 @@ export function UserForm({
     </ActionForm>
   );
 }
-
-const FOCUSES = ['ThinkPad workplace', 'ThinkSystem infrastructure', 'ThinkStation creators'];
 
 /** Create or edit a partner organisation. */
 export function PartnerForm({
@@ -243,11 +254,14 @@ export function PartnerForm({
         </div>
         <div className="field">
           <label htmlFor="o-focus">Solution focus</label>
-          <select id="o-focus" name="focus" defaultValue={partner?.focus ?? FOCUSES[0]}>
-            {FOCUSES.map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
+          <input
+            id="o-focus"
+            name="focus"
+            required
+            maxLength={80}
+            placeholder="e.g. Cloud infrastructure, Workplace devices"
+            defaultValue={partner?.focus ?? ''}
+          />
         </div>
         <div className="field">
           <label htmlFor="o-segment">Segment</label>

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { apiGet } from '@/lib/api';
 import { money } from '@/lib/format';
 import { requireUser } from '@/lib/session';
@@ -19,6 +20,7 @@ interface AdminOverviewData {
 
 export default async function AdminOverviewPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const user = await requireUser('ADMIN');
+  if (user.role === 'SUPER_ADMIN') redirect('/admin/users');
   const page = Math.max(1, Number((await searchParams).page) || 1);
   const d = await apiGet<AdminOverviewData>(`/admin/overview?page=${page}`);
 
@@ -29,12 +31,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         title="Overview"
         sub="Accounts, partner organisations and activity across the whole platform."
         action={
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <Link className="btn secondary" href="/admin/requests">
-              Access requests ({d.pendingRequests}) →
-            </Link>
-            <Link className="btn secondary" href="/admin/partners">
-              Partner organisations →
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <Link className="btn secondary" href="/admin/partners/new">
+              ＋ Add organisation
             </Link>
             <Link className="btn" href="/admin/users/new">
               ＋ Add user
@@ -43,7 +42,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         }
       />
       <div className="metrics">
-        <Metric href="/admin/requests" label="Pending requests" value={d.pendingRequests} note="Partner & reviewer signups" />
+        <Metric href="/admin/users" label="Total users" value={d.users.total} note={`${d.users.active} active · ${d.users.inactive} paused`} />
         <Metric href="/admin/partners" label="Partner organisations" value={d.partners.total} note={`${d.partners.active} active · ${d.partners.invited} invited or suspended`} />
         <Metric href="/admin/reviewers" label="Programme reviewers" value={d.users.byRole.REVIEWER ?? 0} note="Auditors with review permissions" />
         <Metric label="Funding approved" value={money(d.funding.approvedAmount)} note={`${d.funding.total} requests · ${d.funding.submitted} in review`} />
@@ -75,8 +74,8 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
                         {r.note ? ` · ${r.note}` : ''}
                       </small>
                     </td>
-                    <td>{r.by}</td>
-                    <td>{new Date(r.createdAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{r.by}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{new Date(r.createdAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                   </tr>
                 ))}
                 {!d.recent.length && (
@@ -123,14 +122,14 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             <Kv k="Partner users" v={d.users.byRole.PARTNER ?? 0} />
             <Kv k="Programme reviewers" v={d.users.byRole.REVIEWER ?? 0} />
             <Kv k="Signed in this week" v={d.users.activeThisWeek} />
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '14px' }}>
-              <Link className="btn secondary" href="/admin/partners">
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px', marginTop: '14px' }}>
+              <Link className="btn secondary" style={{ justifyContent: 'center', padding: '8px 10px', whiteSpace: 'nowrap' }} href="/admin/partners">
                 Partners →
               </Link>
-              <Link className="btn secondary" href="/admin/reviewers">
+              <Link className="btn secondary" style={{ justifyContent: 'center', padding: '8px 10px', whiteSpace: 'nowrap' }} href="/admin/reviewers">
                 Reviewers →
               </Link>
-              <Link className="btn secondary" href="/admin/users">
+              <Link className="btn secondary" style={{ justifyContent: 'center', padding: '8px 10px', whiteSpace: 'nowrap' }} href="/admin/users">
                 All users →
               </Link>
             </div>

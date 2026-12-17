@@ -6,7 +6,7 @@ import { Badge, FilterBar, Flash, Metric, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { createUser } from '@/lib/actions';
-import { QuickAddReviewerForm, type AdminPartner, type AdminUser, type AdminWorkspace } from '../shared';
+import { QuickAddReviewerForm, userStatus, type AdminPartner, type AdminUser, type AdminWorkspace } from '../shared';
 
 export const metadata = { title: 'Programme reviewers' };
 
@@ -28,10 +28,11 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
   const filtered = reviewers.filter(
     (u) =>
       `${u.name} ${u.email} ${u.tenant?.name ?? ''}`.toLowerCase().includes(q) &&
-      (!status || (status === 'active' ? u.active : !u.active)),
+      (!status || userStatus(u).toLowerCase() === status),
   );
 
-  const activeCount = reviewers.filter((u) => u.active).length;
+  const activeCount = reviewers.filter((u) => userStatus(u) === 'Active').length;
+  const pausedCount = reviewers.filter((u) => !u.active).length;
   const loggedInRecently = reviewers.filter(
     (u) => u.lastLoginAt && new Date(u.lastLoginAt).getTime() > Date.now() - 7 * 86400000,
   ).length;
@@ -55,7 +56,7 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
 
       <div className="metrics">
         <Metric label="Total reviewers" value={reviewers.length} note={`${activeCount} active auditors`} />
-        <Metric label="Active reviewers" value={activeCount} note={`${reviewers.length - activeCount} deactivated`} />
+        <Metric label="Active reviewers" value={activeCount} note={`${pausedCount} paused`} />
         <Metric label="Active this week" value={loggedInRecently} note="Reviewers signed in within 7 days" />
       </div>
 
@@ -69,8 +70,9 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
           value={status}
           options={[
             ['', 'All statuses'],
+            ['invited', 'Invited'],
             ['active', 'Active'],
-            ['inactive', 'Deactivated'],
+            ['paused', 'Paused'],
           ]}
         />
       </FilterBar>
@@ -105,7 +107,7 @@ export default async function AdminReviewersPage({ searchParams }: { searchParam
                   </td>
                   <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                   <td>
-                    <Badge>{u.active ? 'Active' : 'Deactivated'}</Badge>
+                    <Badge>{userStatus(u)}</Badge>
                   </td>
                   <td>
                     <Link href={`/admin/users/${u.id}`}>Manage account →</Link>

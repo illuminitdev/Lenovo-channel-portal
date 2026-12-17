@@ -14,7 +14,7 @@ export async function PartnerProfile({ user, idKey }: { user: User; idKey: strin
   const isOwn = idKey === 'me';
   return (
     <>
-      <Crumbs items={user.role === 'REVIEWER' ? [['Partner network', '/partners'], p.name] : ['Our profile']} />
+      <Crumbs items={user.role === 'REVIEWER' ? [['Partner network', '/partners'], p.name] : ['Profile']} />
       <PageHead role={user.role} title={p.name} sub={`Business partner profile · ${p.focus}`} action={<Badge>{p.status}</Badge>} />
       <div className="grid">
         <ProfileCard action={saveProfile.bind(null, idKey)} values={{ name: p.name, contact: p.contact, email: p.email, focus: p.focus, goal: p.goal }} />

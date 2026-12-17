@@ -5,7 +5,7 @@ import { updateWorkspace } from '@/lib/actions';
 import { dateLabel, money } from '@/lib/format';
 import { requireUser } from '@/lib/session';
 import { Badge, Flash, Kv, PageHead } from '@/components/ui';
-import { ROLE_LABELS, WorkspaceForm, type AdminWorkspace } from '../../shared';
+import { ROLE_LABELS, WorkspaceForm, userStatus, type AdminWorkspace } from '../../shared';
 
 export const metadata = { title: 'Manage workspace' };
 
@@ -129,7 +129,7 @@ export default async function ManageWorkspacePage({
                   <td>{u.partnerName ?? <span className="muted">Programme team</span>}</td>
                   <td>{u.lastLoginAt ? dateLabel(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                   <td>
-                    <Badge>{u.active ? 'Active' : 'Deactivated'}</Badge>
+                    <Badge>{userStatus(u)}</Badge>
                   </td>
                   <td>
                     <Link href={`/admin/users/${u.id}`}>Manage →</Link>

@@ -6,7 +6,7 @@ import { Badge, FilterBar, Metric, PageHead } from '@/components/ui';
 import { AutoSubmitSelect } from '@/components/forms';
 import { ModalTrigger } from '@/components/Modal';
 import { DecisionForm } from '@/components/DecisionForm';
-import type { AccessRequest } from '../shared';
+import type { AccessRequest, AdminPartner } from '../shared';
 
 export const metadata = { title: 'Access requests' };
 
@@ -24,7 +24,10 @@ export default async function AdminRequestsPage({ searchParams }: { searchParams
   const status = params.status ?? '';
   const roleFilter = params.role ?? '';
 
-  const all = await apiGet<AccessRequest[]>('/admin/requests');
+  const [all, partners] = await Promise.all([
+    apiGet<AccessRequest[]>('/admin/requests'),
+    apiGet<AdminPartner[]>('/admin/partners'),
+  ]);
   const filtered = all.filter(
     (r) =>
       `${r.name} ${r.email} ${r.companyName ?? ''} ${r.tenantName ?? ''}`.toLowerCase().includes(q) &&
@@ -119,7 +122,33 @@ export default async function AdminRequestsPage({ searchParams }: { searchParams
                         title={`Review ${ROLE_LABEL[r.requestedRole].toLowerCase()} request`}
                         sub={`${r.name} (${r.email}) requested access to ${r.tenantName ?? 'workspace'}${r.companyName ? ` for ${r.companyName}` : ''}.`}
                       >
-                        <DecisionForm action={decideAccessRequest.bind(null, r.id)} options={['Approved', 'Rejected']} />
+                        <DecisionForm action={decideAccessRequest.bind(null, r.id)} options={['Approved', 'Rejected']}>
+                          {r.requestedRole === 'REVIEWER' && partners.length > 0 && (
+                            <div className="field">
+                              <label>Assign partner organisations (when approving)</label>
+                              <div
+                                style={{
+                                  display: 'grid',
+                                  gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))',
+                                  gap: 8,
+                                  padding: '10px 12px',
+                                  border: '1px solid var(--line)',
+                                  borderRadius: 'var(--radius)',
+                                  background: 'var(--surface-alt)',
+                                }}
+                              >
+                                {partners.map((p) => (
+                                  <label key={p.id} className="check" style={{ padding: '2px 0', margin: 0, fontSize: 13 }}>
+                                    <input type="checkbox" name="partnerIds" value={p.id} />
+                                    <span>
+                                      {p.name} ({p.code})
+                                    </span>
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </DecisionForm>
                       </ModalTrigger>
                     )}
                   </td>
