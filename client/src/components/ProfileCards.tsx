@@ -49,8 +49,8 @@ export function ProfileCard({ action, values }: { action: Action; values: Profil
               <input id="p-name" name="name" required maxLength={80} defaultValue={values.name} />
             </div>
             <div className="field">
-              <label htmlFor="p-contact">Primary contact</label>
-              <input id="p-contact" name="contact" required maxLength={80} defaultValue={values.contact} />
+              <label htmlFor="p-contact">Primary contact name</label>
+              <input id="p-contact" name="contact" required maxLength={80} placeholder="e.g. Alex Morgan" defaultValue={values.contact} />
             </div>
             <div className="field">
               <label htmlFor="p-email">Contact email</label>

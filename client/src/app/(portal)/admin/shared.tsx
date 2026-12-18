@@ -242,8 +242,8 @@ export function PartnerForm({
           <input id="o-name" name="name" required maxLength={80} defaultValue={partner?.name} />
         </div>
         <div className="field">
-          <label htmlFor="o-contact">Primary contact</label>
-          <input id="o-contact" name="contact" required maxLength={80} defaultValue={partner?.contact} />
+          <label htmlFor="o-contact">Primary contact name</label>
+          <input id="o-contact" name="contact" required maxLength={80} placeholder="e.g. Alex Morgan" defaultValue={partner?.contact} />
         </div>
         <div className="field">
           <label htmlFor="o-email">Contact email</label>
